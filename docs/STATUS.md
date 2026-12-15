@@ -42,3 +42,11 @@ No tengo acceso a tu proyecto de Supabase desde aquí, así que esto está sin p
 - **Compra**: el modal de compra (y los botones Comprar/Subastar) solo aparecen cuando la escena avisa que dados y ficha terminaron (`onSettled`); si el 3D no avisa en 9 s se muestra igual.
 - **Apartamento (`modern_apartment_interior.glb`)**: descartado. Es una maqueta de arquitectura con losas y cristales superpuestos, texturas con transparencia y sin mesa reconocible; no se ve bien aunque se limpie.
 - Sin verificar: GPU y celulares reales (las pruebas fueron con renderizado por software), partida real con Supabase y dos dispositivos.
+
+## Fichas 3D personalizadas y selector en el lobby
+- 10 piezas (`supabase/functions/_shared/engine/pieces.ts`): payaso, clásico, deportivo, combi, coupé, futurista + **cadena, rubik, chuyín, caballo** (generadas con `scripts/generate_custom_tokens.py`, diseños originales inspirados en las referencias; 120–180 KB cada una).
+- La pieza elegida viaja en el campo `token` ya existente como `3d:<id>` → **no hay migración SQL**. El servidor (Edge Function `api`) valida el id y evita repetidos (`setPlayer`); al crear/entrar a una sala se asigna la primera pieza libre.
+- Quien use emoji/imagen propia (o una pieza repetida) recibe en 3D la primera pieza libre, calculada igual en todos los navegadores (`pieceAssignments`).
+- Lobby: cuadrícula con miniaturas (`public/pieces/*.png`), "libre / tuya / nombre de quien la tiene". HUD 3D y lista 2D muestran el nombre de la pieza.
+- Orientación/tamaño de cada pieza: `src/utils/vehicles3d.ts`.
+- Sin verificar: Edge Function desplegada con los cambios y un lobby real con 2+ dispositivos; GPU real.

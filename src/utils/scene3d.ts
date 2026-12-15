@@ -6,7 +6,7 @@ import { clone as cloneDeep } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadModel, measure, normalize, unloadModel, type NormSpec } from './gltfLoader';
 import { STUDIO_ID, disposeTree, prepareRoom, roomById, type PreparedRoom } from './rooms3d';
 import { BOARD_SHIFT, BOARD_TOP_Y, CORNER, HALF, TILE, houseSlot, slotFor, tileAt, tileCenter, tileFrame, yawOf } from './board3dLayout';
-import { VEHICLE_LENGTH, vehicleFor } from './vehicles3d';
+import { VEHICLE_LENGTH, pieceAssignments, vehicleById } from './vehicles3d';
 
 export type ViewPreset = 'angular' | 'cenital';
 export interface SceneStatus { loading: number; failed: string[] }
@@ -437,7 +437,7 @@ export class GameScene {
     return this.own(g);
   }
 
-  private createToken(id: string, idx: number, color: string): Token {
+  private createToken(id: string, idx: number, color: string, piece: Parameters<typeof vehicleById>[0]): Token {
     const group = new THREE.Group(); const holder = new THREE.Group(); group.add(holder);
     const fallback = this.makeFallbackCar(color); holder.add(fallback);
     const shadow = this.makeBlob(52); shadow.userData.own = false; group.add(shadow); this.owned.push(shadow.geometry, shadow.material as THREE.Material);
@@ -446,10 +446,10 @@ export class GameScene {
     this.root.add(group);
     const tk: Token = { idx, group, holder, turnRing, pos: new THREE.Vector3(), lift: 0, yaw: 0, yawTarget: 0, scale: 1, scaleTarget: 1, path: [], seg: null, placed: false, lastTile: 0, finalYaw: 0, fallback };
     this.tokens.set(id, tk);
-    const v = vehicleFor(idx);
+    const v = vehicleById(piece);
     this.load(v.id).then((tpl) => {
       if (!tpl || this.disposed) return;
-      const m = normalize(tpl, { yaw: v.yaw, fit: { axis: 'horizontal', size: VEHICLE_LENGTH }, trim: 0.001 });
+      const m = normalize(tpl, { yaw: v.yaw, fit: v.fit, trim: v.trim });
       if (tk.fallback) { holder.remove(tk.fallback); tk.fallback.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh) { x.geometry.dispose(); (x.material as THREE.Material).dispose(); } }); tk.fallback = null; }
       holder.add(m); this.requestRender();
     });
@@ -461,8 +461,9 @@ export class GameScene {
     const groups = new Map<string, string[]>();
     const keyOf = (p: GameState['players'][number]) => (p.pos === 10 ? `10:${p.inJail ? 1 : 0}` : String(p.pos));
     for (const p of s.players) if (!p.bankrupt) { const k = keyOf(p); const l = groups.get(k); if (l) l.push(p.id); else groups.set(k, [p.id]); }
+    const pieces = pieceAssignments(s.players);
     s.players.forEach((p, idx) => {
-      const tk = this.tokens.get(p.id) ?? this.createToken(p.id, idx, p.color);
+      const tk = this.tokens.get(p.id) ?? this.createToken(p.id, idx, p.color, pieces.get(p.id)!);
       tk.group.visible = !p.bankrupt; if (p.bankrupt) return;
       const list = groups.get(keyOf(p))!; const slot = slotFor(p.pos, list.indexOf(p.id), list.length, { jail: p.inJail });
       const fin = new THREE.Vector3(slot.pos.x, 0, slot.pos.z);

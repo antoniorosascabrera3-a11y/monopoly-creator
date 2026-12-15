@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { can, netWorth, type Action, type Config, type GameState } from '@engine/index.ts';
+import { can, netWorth, pieceAssignments, pieceName, type Action, type Config, type GameState } from '@engine/index.ts';
 import { useApp } from '../lib/ctx';
 import { api, sendAction } from '../lib/api';
 import { beep } from '../lib/sound';
@@ -105,6 +105,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rollKey]);
 
+  const pieces = pieceAssignments(state.players);
+  const pieceOf = (id: string) => pieceName(pieces.get(id) ?? '');
   const lastLog = state.log[state.log.length - 1];
   const au = state.auction; const debt = state.debt;
   const myProps = Object.entries(state.props).filter(([, o]) => o.owner === uid).map(([k, o]) => ({ i: +k, o, t: cfg.board[+k] }));
@@ -212,14 +214,14 @@ export function Game({ room, players, state, online, connected, reload }: { room
             return (
               <li key={p.id} className="shrink-0">
                 <button className="hud-card" style={{ outline: active ? '2px solid var(--gold)' : undefined, opacity: p.bankrupt ? 0.45 : 1, background: active ? 'color-mix(in srgb, var(--gold) 28%, var(--panel))' : undefined }}
-                  onClick={() => setFocusCmd({ id: p.id, n: Date.now() })} title={`${p.name}${p.inJail ? ' · en la cárcel' : ''} · ${Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades`}>
+                  onClick={() => setFocusCmd({ id: p.id, n: Date.now() })} title={`${p.name} · ${pieceOf(p.id)}${p.inJail ? ' · en la cárcel' : ''} · ${Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades`}>
                   <TokenIcon token={p.token} color={p.color} size={26} />
                   <span className="min-w-0">
                     <span className="flex items-center gap-1 truncate text-xs font-bold" style={{ textDecoration: p.bankrupt ? 'line-through' : undefined }}>
                       {p.name}{p.id === uid && <span className="muted font-medium">(tú)</span>}
                       <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
                     </span>
-                    <motion.span key={p.money} initial={{ scale: 1.2 }} animate={{ scale: 1 }} className="block text-xs font-bold">${p.money}{p.inJail ? ' 🔒' : ''}</motion.span>
+                    <motion.span key={p.money} initial={{ scale: 1.2 }} animate={{ scale: 1 }} className="block text-xs font-bold">${p.money}{p.inJail ? ' 🔒' : ''}<span className="muted ml-1 font-medium">· {pieceOf(p.id)}</span></motion.span>
                   </span>
                 </button>
               </li>
@@ -295,7 +297,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                       {p.name}{p.id === uid && <span className="muted text-xs">(tú)</span>}
                       <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2 w-2 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
                     </div>
-                    <div className="muted text-xs">{Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades{p.inJail ? ' · en la cárcel' : ''}{p.jailCards ? ` · ${p.jailCards} carta(s)` : ''}{p.bankrupt ? ' · eliminado' : ''}</div>
+                    <div className="muted text-xs">{pieceOf(p.id)} · {Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades{p.inJail ? ' · en la cárcel' : ''}{p.jailCards ? ` · ${p.jailCards} carta(s)` : ''}{p.bankrupt ? ' · eliminado' : ''}</div>
                   </div>
                   <motion.span key={p.money} initial={{ scale: 1.25 }} animate={{ scale: 1 }} className="font-bold">${p.money}</motion.span>
                 </li>

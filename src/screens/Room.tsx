@@ -2,14 +2,16 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { useRoom, type Room as RoomT, type RP } from '../lib/useRoom';
-import { PRESET_COLORS, PRESET_TOKENS, loadTokens, type SavedToken } from '../lib/tokens';
+import { PRESET_COLORS, loadTokens, type SavedToken } from '../lib/tokens';
 import { imageToToken } from '../lib/img';
 import { TokenIcon } from '../components/ui';
+import { PIECES, pieceAssignments, pieceName, pieceOfToken, pieceToken } from '@engine/index.ts';
+import { thumbUrl } from '../utils/vehicles3d';
 import { Game } from './Game';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 
-function Lobby({ room, players, online, reload }: { room: Room_; players: RP[]; online: Set<string>; reload: () => Promise<void> }) {
+export function Lobby({ room, players, online, reload }: { room: Room_; players: RP[]; online: Set<string>; reload: () => Promise<void> }) {
   const { uid, go, toast } = useApp();
   const me = players.find((p) => p.user_id === uid);
   const isHost = room.host === uid;
@@ -21,6 +23,8 @@ function Lobby({ room, players, online, reload }: { room: Room_; players: RP[]; 
 
   const patch = async (p: Record<string, string>) => { try { await api({ op: 'setPlayer', roomId: room.id, ...p }); await reload(); } catch (e) { toast(msg(e), 'err'); } };
   const takenTok = (t: string) => players.some((p) => p.user_id !== uid && p.token === t);
+  const owner = (id: string) => players.find((p) => pieceOfToken(p.token) === id);
+  const assigned = pieceAssignments(players.map((p) => ({ id: p.user_id, token: p.token })));
   const takenCol = (c: string) => players.some((p) => p.user_id !== uid && p.color === c);
   const link = `${location.origin}${location.pathname}?sala=${room.code}`;
   const r = room.config.rules;
@@ -48,7 +52,7 @@ function Lobby({ room, players, online, reload }: { room: Room_; players: RP[]; 
             {players.map((p) => (
               <li key={p.user_id} className="flex items-center gap-2">
                 <TokenIcon token={p.token} color={p.color} size={34} />
-                <span className="flex-1 truncate font-semibold">{p.name}{p.user_id === uid && ' (tú)'}{p.user_id === room.host && ' · anfitrión'}</span>
+                <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{p.name}{p.user_id === uid && ' (tú)'}{p.user_id === room.host && ' · anfitrión'}</span><span className="muted block truncate text-xs">{pieceName(assigned.get(p.user_id)!)}{pieceOfToken(p.token) ? '' : ' (asignada)'}</span></span>
                 <span title={online.has(p.user_id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: online.has(p.user_id) ? 'var(--ok)' : '#9ca3af' }} />
               </li>
             ))}
@@ -60,23 +64,35 @@ function Lobby({ room, players, online, reload }: { room: Room_; players: RP[]; 
           <h2 className="display mb-2 text-lg">Tu ficha</h2>
           <label className="lbl" htmlFor="pname">Nombre</label>
           <div className="mb-3 flex gap-2"><input id="pname" className="field" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} /><button className="btn" onClick={() => patch({ name })}>Guardar</button></div>
-          <div className="mb-3 flex flex-wrap gap-1.5">
-            {[...PRESET_TOKENS, ...saved.map((s) => s.token)].map((t, i) => (
-              <button key={i} disabled={takenTok(t)} onClick={() => patch({ token: t })} aria-label="Elegir ficha" className="rounded-full p-0.5 disabled:opacity-30" style={{ outline: me?.token === t ? '3px solid var(--gold)' : undefined }}>
-                <TokenIcon token={t} color={me?.color ?? '#475569'} size={34} />
-              </button>
-            ))}
-          </div>
+          <div className="mb-1 text-sm font-semibold">Pieza 3D</div>
+          <ul className="mb-3 grid grid-cols-5 gap-1.5" aria-label="Elegir ficha">
+            {PIECES.map((pc) => {
+              const o = owner(pc.id); const mine = o?.user_id === uid; const taken = !!o && !mine;
+              return (
+                <li key={pc.id}>
+                  <button disabled={taken} onClick={() => patch({ token: pieceToken(pc.id) })} aria-pressed={mine} aria-label={`${pc.name}${taken ? ` (elegida por ${o!.name})` : ''}`}
+                    className="relative flex w-full flex-col items-center rounded-lg border p-1 disabled:cursor-not-allowed" style={{ borderColor: mine ? 'var(--gold)' : 'var(--line)', outline: mine ? '2px solid var(--gold)' : undefined, background: 'var(--bg)' }}>
+                    <img src={thumbUrl(pc.id)} alt="" className="aspect-square w-full object-contain" style={{ opacity: taken ? 0.3 : 1 }} draggable={false} />
+                    <span className="w-full truncate text-center text-[10px] font-bold leading-tight">{pc.name}</span>
+                    <span className="muted w-full truncate text-center text-[9px] leading-tight">{taken ? o!.name : mine ? 'tuya' : 'libre'}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
           <div className="mb-3 flex flex-wrap gap-1.5">
             {PRESET_COLORS.map((c) => <button key={c} disabled={takenCol(c)} onClick={() => patch({ color: c })} aria-label={`Color ${c}`} className="h-7 w-7 rounded-full ring-1 ring-black/30 disabled:opacity-25" style={{ background: c, outline: me?.color === c ? '3px solid var(--gold)' : undefined, outlineOffset: 1 }} />)}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <details className="text-sm"><summary className="muted cursor-pointer">Usar emoji o imagen propia (en 3D se te asignará una pieza libre)</summary>
+          {saved.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{saved.map((sv, i) => <button key={i} disabled={takenTok(sv.token)} onClick={() => patch({ token: sv.token })} aria-label="Usar ficha guardada" className="rounded-full p-0.5 disabled:opacity-30"><TokenIcon token={sv.token} color={me?.color ?? '#475569'} size={30} /></button>)}</div>}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <input className="field !w-24" placeholder="Emoji" maxLength={4} value={emoji} onChange={(e) => setEmoji(e.target.value)} aria-label="Emoji propio" />
             <button className="btn !py-1.5" disabled={!emoji.trim()} onClick={() => { patch({ token: emoji.trim() }); setEmoji(''); }}>Usar emoji</button>
             <label className="btn !py-1.5 cursor-pointer">Subir imagen
               <input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { patch({ token: await imageToToken(f) }); } catch (er) { toast(msg(er), 'err'); } e.target.value = ''; }} />
             </label>
           </div>
+          </details>
         </div>
       </div>
 

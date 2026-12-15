@@ -1,16 +1,19 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import type { ReactNode } from 'react';
 import { useApp } from '../lib/ctx';
+import { pieceOfToken } from '@engine/index.ts';
+import { thumbUrl } from '../utils/vehicles3d';
 
 export function TokenIcon({ token, color, size = 28, fs }: { token: string; color: string; size?: number | string; fs?: string }) {
   const img = token.startsWith('data:image/');
+  const piece = pieceOfToken(token);
   const px = typeof size === 'number' ? `${size}px` : size;
   return (
     <span
       className="inline-flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full leading-none shadow ring-1 ring-black/40"
       style={{ width: px, height: px, background: color, border: '2px solid #fff', fontSize: fs ?? (typeof size === 'number' ? `${size * 0.58}px` : undefined) }}
     >
-      {img ? <img src={token} alt="" className="h-full w-full object-cover" /> : token}
+      {piece ? <img src={thumbUrl(piece)} alt="" className="h-full w-full object-contain p-[6%]" draggable={false} /> : img ? <img src={token} alt="" className="h-full w-full object-cover" /> : token}
     </span>
   );
 }

@@ -34,7 +34,7 @@ label.lbl { display: block; font-size: .8rem; font-weight: 600; margin-bottom: .
 .hud-btn:hover:not(:disabled) { background: var(--panel); }
 .hud-btn[aria-pressed="true"] { outline: 2px solid var(--gold); }
 .hud-btn:disabled { opacity: .4; cursor: not-allowed; }
-.hud-card { display: flex; align-items: center; gap: .45rem; min-width: 0; max-width: 11rem; padding: .25rem .6rem .25rem .3rem; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--ink); backdrop-filter: blur(6px); cursor: pointer; font-family: inherit; text-align: left; flex-shrink: 0; }
+.hud-card { display: flex; align-items: center; gap: .45rem; min-width: 0; max-width: 14rem; padding: .25rem .6rem .25rem .3rem; border-radius: 999px; border: 1px solid var(--line); background: color-mix(in srgb, var(--panel) 90%, transparent); color: var(--ink); backdrop-filter: blur(6px); cursor: pointer; font-family: inherit; text-align: left; flex-shrink: 0; }
 .hud-bar { background: color-mix(in srgb, var(--panel) 92%, transparent); backdrop-filter: blur(8px); border: 1px solid var(--line); border-radius: 16px; }
 .hud-actions .btn { padding: .45rem .85rem; font-size: .85rem; }
 select.hud-btn { appearance: auto; padding-right: .4rem; }

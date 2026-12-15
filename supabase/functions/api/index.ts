@@ -1,7 +1,7 @@
 // Edge Function "api": único punto de escritura de salas y partidas.
 // El navegador envía INTENCIONES; aquí se validan, se tiran los dados y se guarda el estado oficial.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { applyAction, classicConfig, createGame, sanitizeConfig, type Action } from '../_shared/engine/index.ts';
+import { applyAction, classicConfig, createGame, sanitizeConfig, PIECES, pieceToken, pieceOfToken, type Action } from '../_shared/engine/index.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -13,7 +13,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 class Fail extends Error { constructor(m: string, public status = 400) { super(m); } }
 const must = (c: unknown, m: string, status = 400) => { if (!c) throw new Fail(m, status); };
 
-const TOKENS = ['🎩', '🚗', '🐶', '🚢', '👢', '🎲'];
+const TOKENS = PIECES.map((p) => pieceToken(p.id)); // por defecto cada jugador recibe una pieza 3D libre
 const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2'];
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const ACTIONS = ['roll', 'buy', 'decline', 'bid', 'pass', 'build', 'sell', 'mortgage', 'unmortgage', 'payFine', 'useCard', 'payDebt', 'bankrupt', 'endTurn', 'resign', 'propose', 'acceptTrade', 'rejectTrade', 'cancelTrade'];
@@ -22,7 +22,12 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 const code = () => Array.from({ length: 5 }, () => ALPHABET[Math.floor(rng() * ALPHABET.length)]).join('');
 const cleanName = (v: unknown) => { const n = typeof v === 'string' ? v.trim().slice(0, 20) : ''; must(n, 'Escribe un nombre de jugador'); return n; };
-const cleanToken = (v: unknown) => { must(typeof v === 'string' && v.length > 0 && (v.length <= 8 || (v.startsWith('data:image/') && v.length < 30000)), 'Ficha inválida'); return v as string; };
+const cleanToken = (v: unknown) => {
+  must(typeof v === 'string' && v.length > 0, 'Ficha inválida');
+  const t = v as string;
+  if (t.startsWith('3d:')) { must(pieceOfToken(t), 'Pieza 3D desconocida'); return t; }
+  must(t.length <= 8 || (t.startsWith('data:image/') && t.length < 30000), 'Ficha inválida'); return t;
+};
 const cleanColor = (v: unknown) => { must(typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v), 'Color inválido'); return v as string; };
 
 async function getRoom(roomId: unknown) {
