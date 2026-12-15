@@ -50,3 +50,9 @@ No tengo acceso a tu proyecto de Supabase desde aquí, así que esto está sin p
 - Lobby: cuadrícula con miniaturas (`public/pieces/*.png`), "libre / tuya / nombre de quien la tiene". HUD 3D y lista 2D muestran el nombre de la pieza.
 - Orientación/tamaño de cada pieza: `src/utils/vehicles3d.ts`.
 - Sin verificar: Edge Function desplegada con los cambios y un lobby real con 2+ dispositivos; GPU real.
+
+## Música de YouTube (solo local)
+- Botón "🎵 YouTube" en el HUD (y en el encabezado 2D). Ventana cerrada por defecto, con minimizar, silenciar, detener y cerrar.
+- `src/utils/youtube.ts` valida el enlace (solo youtube.com / youtu.be / m. / music.), extrae id de video o lista y construye `https://www.youtube.com/embed/...`. El enlace se guarda en `localStorage` (`mc.yt`).
+- El `<iframe>` solo existe tras pulsar "▶ Escuchar aquí" y se desmonta al detener o cerrar; nunca hay autoplay al cargar.
+- No se comparte en la sala: no toca el estado de la partida ni Supabase (compartir una pista requeriría un cambio de servidor/esquema).

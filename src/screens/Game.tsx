@@ -11,6 +11,7 @@ import { Dice } from '../components/Dice';
 import { Modal, TokenIcon } from '../components/ui';
 import { TradeModal, TradeSummary } from '../components/Trade';
 import { ROOM_OPTIONS } from '../utils/roomList';
+import { MusicDock } from '../components/MusicDock';
 
 type Cam = 'cenital' | 'angular';
 const store = {
@@ -203,6 +204,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
             {ROOM_OPTIONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
           <button className="hud-btn" aria-pressed={drawer === 'props'} onClick={() => setDrawer(drawer === 'props' ? null : 'props')}>Propiedades{myProps.length ? ` (${myProps.length})` : ''}</button>
+          <MusicDock />
           <button className="hud-btn" aria-pressed={drawer === 'log'} onClick={() => setDrawer(drawer === 'log' ? null : 'log')}>Historial</button>
           <button className="hud-btn" onClick={() => chooseView(false)} aria-label="Cambiar a vista 2D" title="Cambiar a vista 2D">2D</button>
           <button className="hud-btn" onClick={() => setSound(!sound)} aria-label="Sonido">{sound ? '🔊' : '🔇'}</button>
@@ -265,6 +267,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
         <button className="btn !px-3 !py-1.5" title="Copiar código" onClick={() => { navigator.clipboard?.writeText(room.code); toast('Código copiado', 'ok'); }}>Sala {room.code}</button>
         <span className="flex items-center gap-1.5 text-sm font-semibold"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: connected ? 'var(--ok)' : 'var(--brand)' }} />{connected ? 'En línea' : 'Reconectando…'}</span>
         <span className="flex-1" />
+        <MusicDock buttonClass="btn !px-3 !py-1.5" />
         <button className="btn !px-3 !py-1.5" onClick={() => chooseView(true)} aria-label="Cambiar a vista 3D" title="Cambiar a vista 3D">3D</button>
         <button className="btn !px-3 !py-1.5" onClick={() => setSound(!sound)} aria-label="Sonido">{sound ? '🔊' : '🔇'}</button>
         <button className="btn !px-3 !py-1.5" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Tema">{theme === 'dark' ? '☀️' : '🌙'}</button>
