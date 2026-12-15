@@ -10,7 +10,7 @@ class Boundary extends Component<{ onFail: () => void; children: ReactNode }, { 
   componentDidCatch() { this.props.onFail(); }
   render() {
     return this.state.failed
-      ? <div className="panel flex aspect-square w-full items-center justify-center p-6 text-center text-sm font-semibold">No se pudo cargar la vista 3D. Cambiando a la vista 2D…</div>
+      ? <div className="absolute inset-0 flex items-center justify-center p-6 text-center text-sm font-semibold" style={{ background: 'var(--bg)' }}>No se pudo cargar la vista 3D. Cambiando a la vista 2D…</div>
       : this.props.children;
   }
 }
@@ -19,7 +19,7 @@ class Boundary extends Component<{ onFail: () => void; children: ReactNode }, { 
 export function Board3DView(props: Board3DProps) {
   return (
     <Boundary onFail={props.onFallback}>
-      <Suspense fallback={<div className="panel flex aspect-square w-full items-center justify-center text-sm muted">Cargando vista 3D…</div>}>
+      <Suspense fallback={<div className="absolute inset-0 flex items-center justify-center text-sm muted" style={{ background: 'var(--bg)' }}>Cargando vista 3D…</div>}>
         <Board3D {...props} />
       </Suspense>
     </Boundary>

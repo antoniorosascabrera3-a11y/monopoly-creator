@@ -18,6 +18,10 @@ const JOBS = [
   { in: 'dice.glb', out: 'dice.glb', tex: 512 },
   { in: 'casa.glb', out: 'casa.glb' },
   { in: 'hotel.glb', out: 'hotel.glb' },
+  // Habitaciones (escenarios). Comedor: se quitan maceta y planta del propio archivo (pesan 65k triángulos y estorban en la mesa).
+  { in: 'modern_dining_room.glb', out: 'room1.glb', tex: 768, texQuality: 80, dropNodes: /^(Pot|Plant)_/i },
+  // El apartamento (modern_apartment_interior.glb) es una maqueta de arquitectura con losas y cristales superpuestos y sin mesa: no se usa.
+  // Para otra habitación: añade aquí su trabajo (in → roomN.glb) y su entrada en src/utils/rooms3d.ts y src/utils/roomList.ts.
   ...['payaso', 'clasico', 'deportivo', 'combi', 'coupe', 'futurista'].map((n) => ({ in: `${n}.glb`, out: `${n}.glb`, tex: 512, maxTris: 30000 })),
 ];
 

@@ -10,6 +10,13 @@ import { Board3DView } from '../components/Safe3D';
 import { Dice } from '../components/Dice';
 import { Modal, TokenIcon } from '../components/ui';
 import { TradeModal, TradeSummary } from '../components/Trade';
+import { ROOM_OPTIONS } from '../utils/roomList';
+
+type Cam = 'cenital' | 'angular';
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* sin almacenamiento */ } },
+};
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 
@@ -52,6 +59,18 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [view3d, setView3d] = useState(() => { try { return localStorage.getItem('mc.view3d') !== 'off'; } catch { return true; } });
   const chooseView = (on: boolean) => { setView3d(on); try { localStorage.setItem('mc.view3d', on ? 'on' : 'off'); } catch { /* sin almacenamiento */ } };
   const [custom, setCustom] = useState(10);
+
+  // Escenario 3D, cámara y panel abierto (se recuerdan en este navegador)
+  const [scenery, setScenery] = useState(() => { const v = store.get('mc.room3d'); return ROOM_OPTIONS.some((r) => r.id === v) ? v! : matchMedia('(pointer: coarse)').matches ? 'studio' : 'room1'; });
+  const chooseRoom = (id: string) => { setScenery(id); store.set('mc.room3d', id); };
+  const [follow, setFollow] = useState(() => store.get('mc.follow3d') !== 'off');
+  const [cam, setCam] = useState<Cam>('angular');
+  const [viewCmd, setViewCmd] = useState<{ preset: Cam; n: number } | null>(null);
+  const [focusCmd, setFocusCmd] = useState<{ id: string; n: number } | null>(null);
+  const [drawer, setDrawer] = useState<'props' | 'log' | null>(null);
+  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const [forced, setForced] = useState<string | null>(null);
+  const [banner, setBanner] = useState<string | null>(null);
   const nameOf = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? '';
 
   const run = async (a: Action) => {
@@ -70,10 +89,26 @@ export function Game({ room, players, state, online, connected, reload }: { room
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.seq]);
 
+  // La compra solo se ofrece cuando la ficha ya aterrizó (en 3D); si el 3D no avisa en 9 s, se muestra igual.
+  const buyReady = !view3d || settledKey === rollKey || forced === rollKey;
+  useEffect(() => {
+    if (!(view3d && state.phase === 'buy' && myTurn && !buyReady)) return;
+    const t = setTimeout(() => setForced(rollKey), 9000); return () => clearTimeout(t);
+  }, [view3d, state.phase, myTurn, buyReady, rollKey]);
+
+  // resultado de los dados en pantalla
+  const firstKey = useRef(rollKey);
+  useEffect(() => {
+    if (rollKey === firstKey.current || !state.dice) return;
+    const [a, b] = state.dice; setBanner(`${cp.name}: 🎲 ${a} + ${b} = ${a + b}${a === b ? ' · ¡dobles!' : ''}`);
+    const t = setTimeout(() => setBanner(null), 4500); return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rollKey]);
+
   const lastLog = state.log[state.log.length - 1];
   const au = state.auction; const debt = state.debt;
   const myProps = Object.entries(state.props).filter(([, o]) => o.owner === uid).map(([k, o]) => ({ i: +k, o, t: cfg.board[+k] }));
-  const hint = state.phase === 'over' ? 'Partida terminada' : !myTurn ? `Turno de ${cp.name}` : state.phase === 'roll' ? (cp.inJail ? 'Estás en la cárcel: saca dobles, paga la fianza o usa tu carta' : 'Lanza los dados') : state.phase === 'buy' ? '¿Compras esta propiedad?' : state.phase === 'end' ? 'Construye, hipoteca o termina tu turno' : state.phase === 'debt' ? 'Tienes una deuda pendiente' : '';
+  const hint = state.phase === 'over' ? 'Partida terminada' : !myTurn ? `Turno de ${cp.name}` : state.phase === 'roll' ? (cp.inJail ? 'Estás en la cárcel: saca dobles, paga la fianza o usa tu carta' : 'Lanza los dados') : state.phase === 'buy' ? (buyReady ? '¿Compras esta propiedad?' : 'Avanzando…') : state.phase === 'end' ? 'Construye, hipoteca o termina tu turno' : state.phase === 'debt' ? 'Tienes una deuda pendiente' : '';
 
   const center = (
     <>
@@ -89,25 +124,153 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
   const Btn = ({ a, label, cls = '' }: { a: Action; label: string; cls?: string }) => <button className={`btn ${cls}`} disabled={!ok(a)} onClick={() => run(a)}>{label}</button>;
   const buyTile = cfg.board[cp.pos];
+  const buyOpen = state.phase === 'buy' && myTurn && buyReady;
 
-  return (
-    <div className="flex min-h-full flex-col">
+  const notices = (
+    <>
+      {state.trade && state.trade.from === uid && (
+        <div className="rounded-lg border-2 p-2 text-sm" style={{ borderColor: 'var(--gold)' }}>
+          <div className="mb-1 font-semibold">Oferta enviada a {nameOf(state.trade.to)}, esperando respuesta…</div>
+          <TradeSummary t={state.trade} state={state} cfg={cfg} />
+          <button className="btn mt-2 !py-1" disabled={busy} onClick={() => run({ type: 'cancelTrade' })}>Cancelar oferta</button>
+        </div>
+      )}
+      {debt && debt.payer === uid && (
+        <div className="rounded-lg border-2 p-2 text-sm" style={{ borderColor: 'var(--brand)' }}>
+          Debes <b>${debt.amount}</b>{debt.creditor ? ` a ${nameOf(debt.creditor)}` : ' al banco'} y tienes <b>${me?.money}</b>. Vende construcciones o hipoteca propiedades{view3d ? ' en “Propiedades”' : ' abajo'}, o declárate en bancarrota.
+          <div className="mt-2 flex gap-2"><Btn a={{ type: 'payDebt' }} label="Pagar deuda" cls="btn-gold" /><Btn a={{ type: 'bankrupt' }} label="Declararme en bancarrota" cls="btn-brand" /></div>
+        </div>
+      )}
+    </>
+  );
+  const actions = (
+    <>
+      <Btn a={{ type: 'roll' }} label="🎲 Lanzar dados" cls="btn-brand" />
+      {state.phase === 'buy' && myTurn && buyReady && <><Btn a={{ type: 'buy' }} label={`Comprar $${buyTile.price}`} cls="btn-gold" /><Btn a={{ type: 'decline' }} label={cfg.rules.auctions ? 'Subastar' : 'No comprar'} /></>}
+      {cp.inJail && myTurn && state.phase === 'roll' && <><Btn a={{ type: 'payFine' }} label={`Pagar fianza $${cfg.rules.jailFine}`} />{cp.jailCards > 0 && <Btn a={{ type: 'useCard' }} label="Usar carta de salida" />}</>}
+      <button className="btn" disabled={busy || !myTurn || !(state.phase === 'roll' || state.phase === 'end') || !!state.trade || state.players.filter((p) => !p.bankrupt).length < 2} onClick={() => setTradeOpen(true)}>Negociar</button>
+      <Btn a={{ type: 'endTurn' }} label="Terminar turno" />
+    </>
+  );
+  const propsList = (
+    <>
+      {myProps.length === 0 && <p className="muted text-sm">Aún no tienes propiedades. Compra una al caer en ella.</p>}
+      <ul className="space-y-1.5">
+        {myProps.map(({ i, o, t }) => (
+          <li key={i} className="flex flex-wrap items-center gap-1.5 text-sm">
+            <span className="h-4 w-4 shrink-0 rounded-sm ring-1 ring-black/30" style={{ background: t.color ?? 'var(--muted)' }} />
+            <button className="min-w-0 flex-1 truncate text-left font-semibold underline-offset-2 hover:underline" onClick={() => setTile(i)}>{t.name}</button>
+            <span className="muted text-xs">{o.mortgaged ? 'hipotecada' : o.houses === 5 ? 'hotel' : o.houses ? `${o.houses}🏠` : ''}</span>
+            {t.type === 'property' && <>
+              <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'build', tile: i })} onClick={() => run({ type: 'build', tile: i })} aria-label={`Construir en ${t.name}`}>Construir</button>
+              <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'sell', tile: i })} onClick={() => run({ type: 'sell', tile: i })} aria-label={`Vender casa en ${t.name}`}>Vender casa</button>
+            </>}
+            {cfg.rules.mortgages && (o.mortgaged
+              ? <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'unmortgage', tile: i })} onClick={() => run({ type: 'unmortgage', tile: i })}>Deshipotecar</button>
+              : <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'mortgage', tile: i })} onClick={() => run({ type: 'mortgage', tile: i })}>Hipotecar</button>)}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+  const logList = <ol className="max-h-56 space-y-1 overflow-y-auto text-sm">{[...state.log].reverse().slice(0, 40).map((l, k) => <li key={state.log.length - k} className={k === 0 ? 'font-semibold' : 'muted'}>{l}</li>)}</ol>;
+
+  const pickCam = (c: Cam) => { setCam(c); setViewCmd({ preset: c, n: Date.now() }); };
+  const toggleFollow = () => { const on = !follow; setFollow(on); store.set('mc.follow3d', on ? 'on' : 'off'); if (on) setFocusCmd({ id: cp.id, n: Date.now() }); };
+  const turnActive = state.phase !== 'over';
+
+  const hud3d = (
+    <div className="fixed inset-0 overflow-hidden" style={{ background: 'var(--board)' }}>
+      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} viewCmd={viewCmd} focusCmd={focusCmd}
+        onTile={setTile} onSettled={setSettledKey} onFallback={() => setView3d(false)} />
+
+      {/* Arriba: jugadores y controles discretos */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex flex-col gap-1.5 p-2">
+        <div className="pointer-events-auto flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
+          <button className="hud-btn" onClick={() => go({ name: 'menu' })} aria-label="Volver al menú">← Menú</button>
+          <button className="hud-btn" title="Copiar código" onClick={() => { navigator.clipboard?.writeText(room.code); toast('Código copiado', 'ok'); }}>
+            <span className="inline-block h-2 w-2 rounded-full" style={{ background: connected ? 'var(--ok)' : 'var(--brand)' }} />Sala {room.code}{connected ? '' : ' · reconectando…'}
+          </button>
+          <span className="min-w-0 flex-1" />
+          <span className="flex shrink-0 gap-1" role="group" aria-label="Cámara">
+            <button className="hud-btn" aria-pressed={cam === 'cenital'} onClick={() => pickCam('cenital')}>Cenital</button>
+            <button className="hud-btn" aria-pressed={cam === 'angular'} onClick={() => pickCam('angular')}>Angular</button>
+            <button className="hud-btn" aria-pressed={follow} onClick={toggleFollow} title="La cámara acompaña a la ficha mientras avanza">Seguir ficha</button>
+          </span>
+          <select className="hud-btn" value={scenery} onChange={(e) => chooseRoom(e.target.value)} aria-label="Habitación 3D">
+            {ROOM_OPTIONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+          </select>
+          <button className="hud-btn" aria-pressed={drawer === 'props'} onClick={() => setDrawer(drawer === 'props' ? null : 'props')}>Propiedades{myProps.length ? ` (${myProps.length})` : ''}</button>
+          <button className="hud-btn" aria-pressed={drawer === 'log'} onClick={() => setDrawer(drawer === 'log' ? null : 'log')}>Historial</button>
+          <button className="hud-btn" onClick={() => chooseView(false)} aria-label="Cambiar a vista 2D" title="Cambiar a vista 2D">2D</button>
+          <button className="hud-btn" onClick={() => setSound(!sound)} aria-label="Sonido">{sound ? '🔊' : '🔇'}</button>
+          <button className="hud-btn" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Tema">{theme === 'dark' ? '☀️' : '🌙'}</button>
+        </div>
+        <ul className="pointer-events-auto flex w-fit max-w-full gap-1.5 overflow-x-auto pb-1" aria-label="Jugadores">
+          {state.players.map((p, idx) => {
+            const active = idx === state.turn && !p.bankrupt && turnActive;
+            return (
+              <li key={p.id} className="shrink-0">
+                <button className="hud-card" style={{ outline: active ? '2px solid var(--gold)' : undefined, opacity: p.bankrupt ? 0.45 : 1, background: active ? 'color-mix(in srgb, var(--gold) 28%, var(--panel))' : undefined }}
+                  onClick={() => setFocusCmd({ id: p.id, n: Date.now() })} title={`${p.name}${p.inJail ? ' · en la cárcel' : ''} · ${Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades`}>
+                  <TokenIcon token={p.token} color={p.color} size={26} />
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-1 truncate text-xs font-bold" style={{ textDecoration: p.bankrupt ? 'line-through' : undefined }}>
+                      {p.name}{p.id === uid && <span className="muted font-medium">(tú)</span>}
+                      <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
+                    </span>
+                    <motion.span key={p.money} initial={{ scale: 1.2 }} animate={{ scale: 1 }} className="block text-xs font-bold">${p.money}{p.inJail ? ' 🔒' : ''}</motion.span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
+      {/* Cajones: propiedades e historial */}
+      {drawer && (
+        <div className="hud-bar absolute bottom-28 right-2 top-24 z-20 w-[min(92vw,380px)] overflow-y-auto p-3 shadow-xl" role="dialog" aria-label={drawer === 'props' ? 'Mis propiedades' : 'Historial'}>
+          <div className="mb-2 flex items-center justify-between"><h2 className="display text-lg">{drawer === 'props' ? 'Mis propiedades' : 'Historial'}</h2><button className="hud-btn" onClick={() => setDrawer(null)} aria-label="Cerrar">✕</button></div>
+          {drawer === 'props' ? propsList : logList}
+          {drawer === 'props' && me && !me.bankrupt && <button className="btn mt-3 !py-1 text-xs" onClick={() => setLeave(true)}>Abandonar partida</button>}
+        </div>
+      )}
+
+      {/* Abajo: turno y acciones */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-2">
+        {banner && <div className="hud-bar pointer-events-none px-4 py-1.5 text-sm font-bold shadow-lg" role="status">{banner}</div>}
+        {(state.trade?.from === uid || (debt && debt.payer === uid)) && <div className="hud-bar pointer-events-auto w-full max-w-xl space-y-2 p-2">{notices}</div>}
+        <div className="hud-bar pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 p-2" aria-live="polite">
+          <div className="flex min-w-0 flex-1 items-center gap-2" style={{ flexBasis: '11rem' }}>
+            <TokenIcon token={cp.token} color={cp.color} size={30} />
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-sm font-bold">{myTurn ? 'Tu turno' : `Turno de ${cp.name}`}</div>
+              <div className="muted truncate text-xs">{myTurn || state.phase === 'over' ? hint : lastLog}</div>
+            </div>
+          </div>
+          {me && <span className="text-sm font-bold">${me.money}</span>}
+          <div className="hud-actions flex flex-wrap items-center justify-end gap-2">{actions}</div>
+        </div>
+      </div>
+    </div>
+  );
+
+  const layout2d = (
+    <>
       <header className="flex flex-wrap items-center gap-2 px-3 py-2">
         <button className="btn !px-3 !py-1.5" onClick={() => go({ name: 'menu' })}>← Menú</button>
         <button className="btn !px-3 !py-1.5" title="Copiar código" onClick={() => { navigator.clipboard?.writeText(room.code); toast('Código copiado', 'ok'); }}>Sala {room.code}</button>
         <span className="flex items-center gap-1.5 text-sm font-semibold"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: connected ? 'var(--ok)' : 'var(--brand)' }} />{connected ? 'En línea' : 'Reconectando…'}</span>
         <span className="flex-1" />
-        <button className="btn !px-3 !py-1.5" onClick={() => chooseView(!view3d)} aria-label={view3d ? 'Cambiar a vista 2D' : 'Cambiar a vista 3D'} title="Cambiar entre vista 2D y 3D">{view3d ? '2D' : '3D'}</button>
+        <button className="btn !px-3 !py-1.5" onClick={() => chooseView(true)} aria-label="Cambiar a vista 3D" title="Cambiar a vista 3D">3D</button>
         <button className="btn !px-3 !py-1.5" onClick={() => setSound(!sound)} aria-label="Sonido">{sound ? '🔊' : '🔇'}</button>
         <button className="btn !px-3 !py-1.5" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Tema">{theme === 'dark' ? '☀️' : '🌙'}</button>
       </header>
 
       <div className="grid flex-1 items-start gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="mx-auto flex w-full flex-col gap-3" style={{ maxWidth: 'min(100%, calc(100vh - 150px))' }}>
-          {view3d
-            ? <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} uid={uid} onTile={setTile} onFallback={() => setView3d(false)}
-                caption={`${myTurn ? 'Tu turno' : `Turno de ${cp.name}`} · ${lastLog}`} />
-            : <Board state={state} cfg={cfg} onTile={setTile} center={center} />}
+          <Board state={state} cfg={cfg} onTile={setTile} center={center} />
 
           <div className="panel flex flex-col gap-2 p-3" aria-live="polite">
             <div className="flex flex-wrap items-center gap-2">
@@ -115,26 +278,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
               <span className="flex-1" />
               {me && <span className="text-sm font-bold">${me.money}</span>}
             </div>
-            {state.trade && state.trade.from === uid && (
-              <div className="rounded-lg border-2 p-2 text-sm" style={{ borderColor: 'var(--gold)' }}>
-                <div className="mb-1 font-semibold">Oferta enviada a {nameOf(state.trade.to)}, esperando respuesta…</div>
-                <TradeSummary t={state.trade} state={state} cfg={cfg} />
-                <button className="btn mt-2 !py-1" disabled={busy} onClick={() => run({ type: 'cancelTrade' })}>Cancelar oferta</button>
-              </div>
-            )}
-            {debt && debt.payer === uid && (
-              <div className="rounded-lg border-2 p-2 text-sm" style={{ borderColor: 'var(--brand)' }}>
-                Debes <b>${debt.amount}</b>{debt.creditor ? ` a ${nameOf(debt.creditor)}` : ' al banco'} y tienes <b>${me?.money}</b>. Vende construcciones o hipoteca propiedades abajo, o declárate en bancarrota.
-                <div className="mt-2 flex gap-2"><Btn a={{ type: 'payDebt' }} label="Pagar deuda" cls="btn-gold" /><Btn a={{ type: 'bankrupt' }} label="Declararme en bancarrota" cls="btn-brand" /></div>
-              </div>
-            )}
-            <div className="flex flex-wrap gap-2">
-              <Btn a={{ type: 'roll' }} label="🎲 Lanzar dados" cls="btn-brand" />
-              {state.phase === 'buy' && myTurn && <><Btn a={{ type: 'buy' }} label={`Comprar $${buyTile.price}`} cls="btn-gold" /><Btn a={{ type: 'decline' }} label={cfg.rules.auctions ? 'Subastar' : 'No comprar'} /></>}
-              {cp.inJail && myTurn && state.phase === 'roll' && <><Btn a={{ type: 'payFine' }} label={`Pagar fianza $${cfg.rules.jailFine}`} />{cp.jailCards > 0 && <Btn a={{ type: 'useCard' }} label="Usar carta de salida" />}</>}
-              <button className="btn" disabled={busy || !myTurn || !(state.phase === 'roll' || state.phase === 'end') || !!state.trade || state.players.filter((p) => !p.bankrupt).length < 2} onClick={() => setTradeOpen(true)}>Negociar</button>
-              <Btn a={{ type: 'endTurn' }} label="Terminar turno" />
-            </div>
+            {notices}
+            <div className="flex flex-wrap gap-2">{actions}</div>
           </div>
         </section>
 
@@ -157,41 +302,21 @@ export function Game({ room, players, state, online, connected, reload }: { room
               ))}
             </ul>
           </div>
-
-          <div className="panel p-3">
-            <h2 className="display mb-2 text-lg">Mis propiedades</h2>
-            {myProps.length === 0 && <p className="muted text-sm">Aún no tienes propiedades. Compra una al caer en ella.</p>}
-            <ul className="space-y-1.5">
-              {myProps.map(({ i, o, t }) => (
-                <li key={i} className="flex flex-wrap items-center gap-1.5 text-sm">
-                  <span className="h-4 w-4 shrink-0 rounded-sm ring-1 ring-black/30" style={{ background: t.color ?? 'var(--muted)' }} />
-                  <button className="min-w-0 flex-1 truncate text-left font-semibold underline-offset-2 hover:underline" onClick={() => setTile(i)}>{t.name}</button>
-                  <span className="muted text-xs">{o.mortgaged ? 'hipotecada' : o.houses === 5 ? 'hotel' : o.houses ? `${o.houses}🏠` : ''}</span>
-                  {t.type === 'property' && <>
-                    <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'build', tile: i })} onClick={() => run({ type: 'build', tile: i })} aria-label={`Construir en ${t.name}`}>Construir</button>
-                    <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'sell', tile: i })} onClick={() => run({ type: 'sell', tile: i })} aria-label={`Vender casa en ${t.name}`}>Vender casa</button>
-                  </>}
-                  {cfg.rules.mortgages && (o.mortgaged
-                    ? <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'unmortgage', tile: i })} onClick={() => run({ type: 'unmortgage', tile: i })}>Deshipotecar</button>
-                    : <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'mortgage', tile: i })} onClick={() => run({ type: 'mortgage', tile: i })}>Hipotecar</button>)}
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="panel p-3">
-            <h2 className="display mb-2 text-lg">Historial</h2>
-            <ol className="max-h-56 space-y-1 overflow-y-auto text-sm">
-              {[...state.log].reverse().slice(0, 40).map((l, k) => <li key={state.log.length - k} className={k === 0 ? 'font-semibold' : 'muted'}>{l}</li>)}
-            </ol>
-          </div>
+          <div className="panel p-3"><h2 className="display mb-2 text-lg">Mis propiedades</h2>{propsList}</div>
+          <div className="panel p-3"><h2 className="display mb-2 text-lg">Historial</h2>{logList}</div>
           {me && !me.bankrupt && <button className="btn self-start !py-1.5 text-sm" onClick={() => setLeave(true)}>Abandonar partida</button>}
         </aside>
       </div>
+    </>
+  );
+
+  return (
+    <div className="flex min-h-full flex-col">
+      {view3d ? hud3d : layout2d}
 
       <Modal open={tile !== null} onClose={() => setTile(null)}>{tile !== null && <><TileInfo i={tile} state={state} cfg={cfg} /><button className="btn mt-4 w-full" onClick={() => setTile(null)}>Cerrar</button></>}</Modal>
 
-      <Modal open={state.phase === 'buy' && myTurn} title="¿Comprar esta propiedad?">
+      <Modal open={buyOpen} title="¿Comprar esta propiedad?">
         <TileInfo i={cp.pos} state={state} cfg={cfg} />
         <p className="muted mt-2 text-sm">Tienes ${me?.money}.</p>
         <div className="mt-3 flex gap-2"><Btn a={{ type: 'buy' }} label={`Comprar $${buyTile.price}`} cls="btn-gold flex-1" /><Btn a={{ type: 'decline' }} label={cfg.rules.auctions ? 'Subastar' : 'No comprar'} cls="flex-1" /></div>

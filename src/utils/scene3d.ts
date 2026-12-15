@@ -3,19 +3,30 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { classicBoard, type Config, type GameState, type Tile } from '@engine/index.ts';
 import { clone as cloneDeep } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { loadModel, measure, normalize, type NormSpec } from './gltfLoader';
+import { loadModel, measure, normalize, unloadModel, type NormSpec } from './gltfLoader';
+import { STUDIO_ID, disposeTree, prepareRoom, roomById, type PreparedRoom } from './rooms3d';
 import { BOARD_SHIFT, BOARD_TOP_Y, CORNER, HALF, TILE, houseSlot, slotFor, tileAt, tileCenter, tileFrame, yawOf } from './board3dLayout';
 import { VEHICLE_LENGTH, vehicleFor } from './vehicles3d';
 
 export type ViewPreset = 'angular' | 'cenital';
 export interface SceneStatus { loading: number; failed: string[] }
-export interface SceneOptions { dark: boolean; onPick: (tile: number) => void; onStatus: (s: SceneStatus) => void; onContextLost?: () => void }
+export interface SceneOptions {
+  dark: boolean; room: string; follow: boolean;
+  onPick: (tile: number) => void; onStatus: (s: SceneStatus) => void; onContextLost?: () => void;
+  /** Se llama cuando dados y fichas terminaron de moverse para esa tirada (clave `rollKey` de sync). */
+  onSettled?: (rollKey: string) => void;
+  /** El usuario tomó el control de la cámara con el dedo/ratón. */
+  onManual?: () => void;
+  onRoomInfo?: (info: string[]) => void;
+}
 
 const PRESETS: Record<ViewPreset, { dist: number; polar: number; azimuth: number }> = {
   angular: { dist: 2750, polar: THREE.MathUtils.degToRad(50), azimuth: 0 },
-  cenital: { dist: 2150, polar: 0.0008, azimuth: 0 },
+  cenital: { dist: 3200, polar: 0.0008, azimuth: 0 },
 };
 const LOAD_TIMEOUT = 30000;
+const FOLLOW = { dist: 1100, polar: THREE.MathUtils.degToRad(52) };
+const STUDIO_LIGHT = { env: 0.55, hemi: 0.55, sun: 1.15 };
 const HOP_MS = 170;
 const DICE_SIZE = 46;
 const DICE_REST: [number, number][] = [[-70, 70], [55, 20]];
@@ -63,6 +74,22 @@ export class GameScene {
   private blobTex: THREE.CanvasTexture;
   private camAnim: { t0: number; dur: number; from: THREE.Spherical; to: THREE.Spherical; target0: THREE.Vector3 } | null = null;
   private last = 0;
+  private hemi!: THREE.HemisphereLight;
+  private sun!: THREE.DirectionalLight;
+  private roomHolder = new THREE.Group();
+  private roomId = STUDIO_ID;
+  private roomToken = 0;
+  private roomFile: string | null = null;
+  private roomPrep: PreparedRoom | null = null;
+  private overview: ViewPreset = 'angular';
+  private autoView = true; // la cámara sigue siendo la de un botón (se reajusta al girar/redimensionar la pantalla)
+  private followOn: boolean;
+  private manual = false;
+  private followTk: Token | null = null;
+  private followHold = false;
+  private returnAt = 0;
+  private currentKey = '';
+  private reportedKey: string | null = null;
 
   private state: GameState | null = null;
   private cfg: Config | null = null;
@@ -94,23 +121,26 @@ export class GameScene {
     canvas.addEventListener('pointerup', this.onUp);
     mount.appendChild(canvas);
 
-    this.camera = new THREE.PerspectiveCamera(40, 1, 50, 9000);
+    this.followOn = opts.follow;
+    this.camera = new THREE.PerspectiveCamera(40, 1, 30, 60000);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true; this.controls.dampingFactor = 0.12;
-    this.controls.enablePan = false; this.controls.minDistance = 380; this.controls.maxDistance = 3600;
+    this.controls.enablePan = false; this.controls.minDistance = 380; this.controls.maxDistance = 5200;
     this.controls.maxPolarAngle = THREE.MathUtils.degToRad(80);
     this.controls.addEventListener('change', this.requestRender);
+    this.controls.addEventListener('start', this.onManual);
 
     // Iluminación: entorno suave (reflejos de pintura) + sol + hemisférica. Sin sombras dinámicas (se usan sombras "blob").
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; pmrem.dispose();
     this.scene.environment = this.env; this.scene.environmentIntensity = 0.55;
-    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 0.55));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.15); sun.position.set(-700, 1400, 900); this.scene.add(sun);
+    this.hemi = new THREE.HemisphereLight(0xffffff, 0x8899aa, STUDIO_LIGHT.hemi); this.scene.add(this.hemi);
+    this.sun = new THREE.DirectionalLight(0xffffff, STUDIO_LIGHT.sun); this.sun.position.set(-700, 1400, 900); this.scene.add(this.sun);
+    this.scene.add(this.roomHolder);
 
     const tableMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     this.table = new THREE.Mesh(new THREE.CircleGeometry(6000, 48), tableMat);
-    this.table.rotation.x = -Math.PI / 2; this.table.position.y = -4.2;
+    this.table.rotation.x = -Math.PI / 2; this.table.position.y = -0.6;
     this.scene.add(this.table); this.owned.push(this.table.geometry, tableMat);
     this.setDark(opts.dark);
 
@@ -123,10 +153,11 @@ export class GameScene {
     this.root.add(this.markers); this.owned.push(markGeo, markMat, this.markers);
 
     this.createDice();
-    this.setView('angular', false);
     this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(mount); this.resize();
+    this.setView('angular', false); // después de medir el lienzo, para ajustar la distancia a pantallas verticales
     this.buildFallbackBuildings();
     this.loadBuildings();
+    this.setRoom(opts.room);
     this.requestRender();
   }
 
@@ -134,7 +165,7 @@ export class GameScene {
 
   sync(state: GameState, cfg: Config, rollKey: string) {
     if (this.disposed) return;
-    this.state = state; this.cfg = cfg;
+    this.state = state; this.cfg = cfg; this.currentKey = rollKey;
     this.syncBoard();
     this.syncDice(rollKey);
     this.syncPlayers();
@@ -143,16 +174,103 @@ export class GameScene {
   }
 
   setView(p: ViewPreset, animate = true) {
-    const to = PRESETS[p];
+    this.overview = p; this.autoView = true; this.manual = false; this.followTk = null; this.followHold = false; this.returnAt = 0;
+    const to = { ...PRESETS[p], dist: this.fitDist(PRESETS[p].dist) };
     const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
     this.camAnim = { t0: performance.now(), dur: animate ? 650 : 0, from, to: new THREE.Spherical(to.dist, to.polar, to.azimuth), target0: this.controls.target.clone() };
     this.requestRender();
   }
 
+  private dark = false;
+  /** Aleja la cámara lo necesario para que el ancho del tablero quepa en pantallas verticales (celulares). */
+  private fitDist(d: number) {
+    const a = Math.max(0.3, Math.min(this.camera.aspect || 1, 10));
+    const needW = (1500 * 1.12) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * a);
+    return Math.max(d, needW);
+  }
   setDark(dark: boolean) {
-    this.scene.background = new THREE.Color(dark ? '#0b1511' : '#e9efec');
+    this.dark = dark;
     (this.table.material as THREE.MeshBasicMaterial).color.set(dark ? '#0f1d17' : '#d9e3de');
+    if (!this.roomPrep) this.scene.background = new THREE.Color(dark ? '#0b1511' : '#e9efec');
     this.requestRender();
+  }
+
+  /* ───────── Habitaciones ───────── */
+
+  /** Cambia de escenario: 'studio' (ligero, por defecto de respaldo) o el id de una habitación (ver rooms3d.ts). */
+  setRoom(id: string) {
+    if (this.disposed) return;
+    const def = id === STUDIO_ID ? null : roomById(id);
+    const next = def ? def.id : STUDIO_ID;
+    if (next === this.roomId && (!def || this.roomPrep)) return;
+    const token = ++this.roomToken;
+    this.clearRoom(false);
+    this.roomId = next; this.applyLook(null);
+    if (!def) return;
+    this.load(def.file).then((tpl) => {
+      if (this.disposed || token !== this.roomToken) { if (tpl) unloadModel(def.file); return; }
+      if (!tpl) return;
+      try {
+        const room = cloneDeep(tpl); const prep = prepareRoom(room, def, 1500);
+        this.roomHolder.add(prep.group); this.roomPrep = prep; this.roomFile = def.file; this.applyLook(def);
+        this.opts.onRoomInfo?.(prep.report);
+      } catch {
+        this.status = { ...this.status, failed: [...this.status.failed, def.file] }; this.opts.onStatus(this.status); this.requestRender();
+      }
+    });
+  }
+  private applyLook(def: ReturnType<typeof roomById>) {
+    this.table.visible = !def;
+    this.scene.background = new THREE.Color(def ? def.background ?? '#d8dde0' : this.dark ? '#0b1511' : '#e9efec');
+    this.scene.environmentIntensity = def?.env ?? STUDIO_LIGHT.env; this.hemi.intensity = def?.hemi ?? STUDIO_LIGHT.hemi; this.sun.intensity = def?.sun ?? STUDIO_LIGHT.sun;
+    this.controls.maxPolarAngle = THREE.MathUtils.degToRad(def?.maxPolarDeg ?? 80);
+    this.requestRender();
+  }
+  private clearRoom(final: boolean) {
+    const p = this.roomPrep; if (!p) return;
+    this.roomHolder.remove(p.group); disposeTree(p.group); if (this.roomFile) unloadModel(this.roomFile);
+    this.roomPrep = null; this.roomFile = null; if (!final) this.requestRender();
+  }
+  /** Mantiene la cámara dentro de la habitación (sin atravesar paredes ni techo). */
+  private clampCamera() {
+    const b = this.roomPrep?.camBox; if (!b) return;
+    const p = this.camera.position; const x = THREE.MathUtils.clamp(p.x, b.min.x, b.max.x), y = THREE.MathUtils.clamp(p.y, b.min.y, b.max.y), z = THREE.MathUtils.clamp(p.z, b.min.z, b.max.z);
+    if (x !== p.x || y !== p.y || z !== p.z) { p.set(x, y, z); this.camera.lookAt(this.controls.target); }
+  }
+
+  /* ───────── Cámara que sigue la ficha ───────── */
+
+  setFollow(on: boolean) { this.followOn = on; if (!on && !this.followHold) { this.followTk = null; this.returnAt = 0; } this.requestRender(); }
+  /** Enfoca la ficha de un jugador y se queda ahí hasta que el usuario elija otra vista o tome el control. */
+  focusPlayer(id: string) {
+    const tk = this.tokens.get(id); if (!tk) return;
+    this.followTk = tk; this.followHold = true; this.manual = false; this.camAnim = null; this.returnAt = 0; this.requestRender();
+  }
+  private onManual = () => { this.manual = true; this.autoView = false; this.camAnim = null; this.followTk = null; this.followHold = false; this.returnAt = 0; this.opts.onManual?.(); };
+  private movingToken(now: number): Token | null {
+    for (const tk of this.tokens.values()) if (tk.group.visible && (tk.seg || (tk.path.length && now >= this.holdUntil))) return tk;
+    return null;
+  }
+  private updateFollow(now: number, dt: number): boolean {
+    if (this.manual) return false;
+    const mv = this.followOn ? this.movingToken(now) : null;
+    if (mv) { this.followTk = mv; this.followHold = false; this.returnAt = 0; this.camAnim = null; }
+    const tk = this.followTk; if (!tk) return false;
+    const k = 1 - Math.exp(-dt * 4.5);
+    const off = this.camera.position.clone().sub(this.controls.target); const sph = new THREE.Spherical().setFromVector3(off);
+    const want = new THREE.Vector3(tk.pos.x, BOARD_TOP_Y + 12, tk.pos.z);
+    this.controls.target.lerp(want, k);
+    sph.radius += (FOLLOW.dist - sph.radius) * k; sph.phi += (FOLLOW.polar - sph.phi) * k; sph.makeSafe();
+    this.camera.position.copy(this.controls.target).add(new THREE.Vector3().setFromSpherical(sph)); this.camera.lookAt(this.controls.target);
+    if (mv) return true;
+    if (this.followHold) return this.controls.target.distanceTo(want) > 2 || Math.abs(sph.radius - FOLLOW.dist) > 6; // enfoque manual: se queda ahí
+    if (!this.returnAt) this.returnAt = now + 1000; // terminó el recorrido: breve pausa y vuelve a la vista general
+    if (now >= this.returnAt) { this.setView(this.overview); }
+    return true;
+  }
+  private reportSettled() {
+    if (this.reportedKey === this.currentKey || !this.state) return;
+    this.reportedKey = this.currentKey; this.opts.onSettled?.(this.currentKey);
   }
 
   dispose() {
@@ -161,7 +279,8 @@ export class GameScene {
     const c = this.renderer.domElement;
     c.removeEventListener('webglcontextlost', this.onLost); c.removeEventListener('webglcontextrestored', this.onRestored);
     c.removeEventListener('pointerdown', this.onDown); c.removeEventListener('pointerup', this.onUp);
-    this.controls.removeEventListener('change', this.requestRender); this.controls.dispose();
+    this.controls.removeEventListener('change', this.requestRender); this.controls.removeEventListener('start', this.onManual); this.controls.dispose();
+    this.clearRoom(true);
     this.scene.traverse((o) => { // recursos propios (los de los .glb en caché se liberan con el contexto de WebGL)
       const m = o as THREE.Mesh; if (m.userData?.own) { m.geometry?.dispose(); const mats = Array.isArray(m.material) ? m.material : [m.material]; mats.forEach((x) => { (x as THREE.MeshBasicMaterial | undefined)?.map?.dispose(); x?.dispose(); }); }
     });
@@ -179,18 +298,22 @@ export class GameScene {
   private frame = (now: number) => {
     this.raf = 0; if (this.disposed) return;
     const dt = Math.min(0.05, Math.max(0.001, (now - (this.last || now - 16)) / 1000)); this.last = now;
-    let busy = false;
+    const tokBusy = this.updateTokens(now, dt), diceBusy = this.updateDice(now);
+    let busy = tokBusy || diceBusy || now < this.holdUntil;
     busy = this.updateCamera(now) || busy;
-    busy = this.updateTokens(now, dt) || busy;
-    busy = this.updateDice(now) || busy;
-    this.controls.update();
+    busy = this.updateFollow(now, dt) || busy;
+    this.controls.update(); this.clampCamera();
     this.renderer.render(this.scene, this.camera);
+    if (!tokBusy && !diceBusy && now >= this.holdUntil) this.reportSettled();
     if (busy) this.requestRender(); else this.last = 0;
   };
 
   private resize() {
     const w = Math.max(1, this.mount.clientWidth), h = Math.max(1, this.mount.clientHeight);
-    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.requestRender();
+    const changed = Math.abs(this.camera.aspect - w / h) > 0.05;
+    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    if (changed && this.autoView && !this.followTk) this.setView(this.overview, false);
+    this.requestRender();
   }
   private onLost = (e: Event) => { e.preventDefault(); this.opts.onContextLost?.(); };
   private onRestored = () => this.requestRender();
@@ -282,8 +405,8 @@ export class GameScene {
     const group = new THREE.Group();
     const top = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, 2 * HALF), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
     top.rotation.x = -Math.PI / 2; top.position.y = BOARD_TOP_Y;
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(2 * HALF + 40, 10, 2 * HALF + 40), new THREE.MeshStandardMaterial({ color: 0x14231c, roughness: 0.8 }));
-    slab.position.y = BOARD_TOP_Y - 5.2;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(2 * HALF + 40, BOARD_TOP_Y - 0.1, 2 * HALF + 40), new THREE.MeshStandardMaterial({ color: 0x14231c, roughness: 0.8 }));
+    slab.position.y = (BOARD_TOP_Y - 0.1) / 2 + 0.05;
     group.add(top, slab); return group;
   }
 
@@ -431,7 +554,7 @@ export class GameScene {
       if (first) { d.group.position.copy(d.rest); d.group.quaternion.copy(qFinal); d.q.copy(qFinal); d.anim = null; this.placeShadow(d, 0); return; }
       d.anim = { t0: now + i * 130, dur: 1300, from: new THREE.Vector3(d.rest.x + 160 + Math.random() * 120, 0, d.rest.z + 420 + Math.random() * 120), to: d.rest.clone(), qFinal, axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), spin: (5 + Math.random() * 3) * Math.PI * 2 };
     });
-    if (!first) this.holdUntil = now + 1500; // las fichas esperan a que los dados terminen de rodar
+    if (!first) { this.holdUntil = now + 1500; this.manual = false; } // las fichas esperan a que los dados terminen de rodar
   }
   private placeShadow(d: Die, h: number) {
     d.shadow.position.set(d.group.position.x, BOARD_TOP_Y + 0.25, d.group.position.z);

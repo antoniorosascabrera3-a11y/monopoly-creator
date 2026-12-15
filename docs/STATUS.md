@@ -33,3 +33,12 @@ No tengo acceso a tu proyecto de Supabase desde aquí, así que esto está sin p
 - Tablero GLB solo si la configuración es la clásica; con tablero personalizado se usa un tablero generado (canvas).
 - Casa y hotel comparten forma (hotel rojo y más grande).
 - Sin verificar: GPU y móviles reales, partida real con Supabase, animación de dados en hardware real.
+
+## Habitaciones 3D, HUD y cámara (actualización)
+- **Escenarios**: `Estudio minimalista` (ligero, respaldo) y `Comedor moderno` (`public/models/room1.glb`, ≈0,6 MB). Selector en el HUD, se guarda en `localStorage` (`mc.room3d`). En celulares el valor inicial es el estudio.
+- **Mesa automática** (`src/utils/rooms3d.ts`): recorre la jerarquía, busca superficies horizontales a 55–100 cm del suelo, elige la mayor/más central (prefiere nombres `table|mesa`), calcula su caja y escala/posiciona TODA la habitación para que el tablero (1500 u) quede centrado con su base en `y = 0 = cara superior de la mesa`. El tablero mide 88 % del lado corto de la mesa (0,45–1,2 m).
+- **Limpieza por habitación**: mapa `ROOMS` (`hideNames`, `hideIndexes`, `keepNames`) + regla automática para adornos sobre la mesa (`pot|plant|maceta|vase|flower…`).
+- **Cámara**: límites de OrbitControls y caja de la habitación (no atraviesa paredes); botones Cenital / Angular / Seguir ficha; la cámara acompaña a la ficha casilla a casilla y vuelve a la vista general; arrastrar toma el control manual.
+- **Compra**: el modal de compra (y los botones Comprar/Subastar) solo aparecen cuando la escena avisa que dados y ficha terminaron (`onSettled`); si el 3D no avisa en 9 s se muestra igual.
+- **Apartamento (`modern_apartment_interior.glb`)**: descartado. Es una maqueta de arquitectura con losas y cristales superpuestos, texturas con transparencia y sin mesa reconocible; no se ve bien aunque se limpie.
+- Sin verificar: GPU y celulares reales (las pruebas fueron con renderizado por software), partida real con Supabase y dos dispositivos.

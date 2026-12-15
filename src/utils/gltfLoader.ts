@@ -117,3 +117,6 @@ export function disposeTree(root: THREE.Object3D) {
     }
   });
 }
+
+/** Quita un modelo de la caché (por ejemplo, una habitación que ya no se usa) para poder liberar su memoria. */
+export function unloadModel(name: string) { cache.delete(name); }
