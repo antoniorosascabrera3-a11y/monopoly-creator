@@ -1,0 +1,142 @@
+// Edge Function "api": único punto de escritura de salas y partidas.
+// El navegador envía INTENCIONES; aquí se validan, se tiran los dados y se guarda el estado oficial.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import { applyAction, classicConfig, createGame, sanitizeConfig, type Action } from '../_shared/engine/index.ts';
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+class Fail extends Error { constructor(m: string, public status = 400) { super(m); } }
+const must = (c: unknown, m: string, status = 400) => { if (!c) throw new Fail(m, status); };
+
+const TOKENS = ['🎩', '🚗', '🐶', '🚢', '👢', '🎲'];
+const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2'];
+const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const ACTIONS = ['roll', 'buy', 'decline', 'bid', 'pass', 'build', 'sell', 'mortgage', 'unmortgage', 'payFine', 'useCard', 'payDebt', 'bankrupt', 'endTurn', 'resign', 'propose', 'acceptTrade', 'rejectTrade', 'cancelTrade'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+const code = () => Array.from({ length: 5 }, () => ALPHABET[Math.floor(rng() * ALPHABET.length)]).join('');
+const cleanName = (v: unknown) => { const n = typeof v === 'string' ? v.trim().slice(0, 20) : ''; must(n, 'Escribe un nombre de jugador'); return n; };
+const cleanToken = (v: unknown) => { must(typeof v === 'string' && v.length > 0 && (v.length <= 8 || (v.startsWith('data:image/') && v.length < 30000)), 'Ficha inválida'); return v as string; };
+const cleanColor = (v: unknown) => { must(typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v), 'Color inválido'); return v as string; };
+
+async function getRoom(roomId: unknown) {
+  must(typeof roomId === 'string' && UUID.test(roomId), 'Sala inválida');
+  const { data } = await admin.from('rooms').select('*').eq('id', roomId).maybeSingle();
+  must(data, 'La sala no existe', 404);
+  return data!;
+}
+async function members(roomId: string) {
+  const { data } = await admin.from('room_players').select('*').eq('room_id', roomId).order('joined_at');
+  return data ?? [];
+}
+
+// deno-lint-ignore no-explicit-any
+async function handle(uid: string, b: any) {
+  switch (b.op) {
+    case 'create': {
+      const name = cleanName(b.name); const config = b.config ? sanitizeConfig(b.config) : classicConfig();
+      for (let i = 0; i < 8; i++) {
+        const { data, error } = await admin.from('rooms').insert({ code: code(), host: uid, config }).select('id, code').single();
+        if (error) { if (error.code === '23505') continue; throw new Fail('No se pudo crear la sala'); }
+        await admin.from('room_players').insert({ room_id: data.id, user_id: uid, name, token: TOKENS[0], color: COLORS[0] });
+        return { roomId: data.id, code: data.code };
+      }
+      throw new Fail('No se pudo generar un código único, inténtalo de nuevo');
+    }
+    case 'join': {
+      const c = String(b.code ?? '').trim().toUpperCase();
+      must(/^[A-Z0-9]{5}$/.test(c), 'El código debe tener 5 caracteres');
+      const { data: room } = await admin.from('rooms').select('*').eq('code', c).maybeSingle();
+      must(room, 'No existe una sala con ese código', 404);
+      const list = await members(room!.id);
+      if (list.some((m) => m.user_id === uid)) return { roomId: room!.id, code: c }; // reconexión
+      must(room!.status === 'lobby', 'La partida ya empezó');
+      must(list.length < 6, 'La sala está llena (máximo 6 jugadores)');
+      const name = cleanName(b.name);
+      const token = TOKENS.find((t) => !list.some((m) => m.token === t)) ?? TOKENS[0];
+      const color = COLORS.find((x) => !list.some((m) => m.color === x)) ?? COLORS[0];
+      const { error } = await admin.from('room_players').insert({ room_id: room!.id, user_id: uid, name, token, color });
+      must(!error, 'No se pudo entrar a la sala');
+      return { roomId: room!.id, code: c };
+    }
+    case 'setPlayer': {
+      const room = await getRoom(b.roomId); must(room.status === 'lobby', 'La partida ya empezó');
+      const list = await members(room.id); must(list.some((m) => m.user_id === uid), 'No estás en esta sala', 403);
+      const patch: Record<string, string> = {};
+      if (b.name !== undefined) patch.name = cleanName(b.name);
+      if (b.token !== undefined) { patch.token = cleanToken(b.token); must(!list.some((m) => m.user_id !== uid && m.token === patch.token), 'Esa ficha ya está en uso'); }
+      if (b.color !== undefined) { patch.color = cleanColor(b.color); must(!list.some((m) => m.user_id !== uid && m.color === patch.color), 'Ese color ya está en uso'); }
+      await admin.from('room_players').update(patch).eq('room_id', room.id).eq('user_id', uid);
+      return { ok: true };
+    }
+    case 'leave': {
+      const room = await getRoom(b.roomId);
+      if (room.status === 'lobby') {
+        await admin.from('room_players').delete().eq('room_id', room.id).eq('user_id', uid);
+        const left = await members(room.id);
+        if (!left.length) await admin.from('rooms').delete().eq('id', room.id);
+        else if (room.host === uid) await admin.from('rooms').update({ host: left[0].user_id }).eq('id', room.id);
+        return { ok: true };
+      }
+      if (room.status === 'playing') return await play(uid, room.id, crypto.randomUUID(), { type: 'resign' });
+      return { ok: true };
+    }
+    case 'start': {
+      const room = await getRoom(b.roomId);
+      must(room.host === uid, 'Solo el anfitrión puede iniciar', 403);
+      must(room.status === 'lobby', 'La partida ya empezó');
+      const list = await members(room.id); must(list.length >= 2, 'Se necesitan al menos 2 jugadores');
+      const state = createGame(list.map((m) => ({ id: m.user_id, name: m.name, token: m.token, color: m.color })), room.config, rng);
+      const { error } = await admin.from('game_states').insert({ room_id: room.id, state, version: 0 });
+      must(!error, 'No se pudo iniciar la partida');
+      await admin.from('rooms').update({ status: 'playing' }).eq('id', room.id);
+      return { ok: true };
+    }
+    case 'action': {
+      must(typeof b.actionId === 'string' && UUID.test(b.actionId), 'actionId inválido');
+      must(b.action && ACTIONS.includes(b.action.type), 'Acción desconocida');
+      return await play(uid, b.roomId, b.actionId, b.action as Action);
+    }
+    default: throw new Fail('Operación desconocida');
+  }
+}
+
+async function play(uid: string, roomId: string, actionId: string, action: Action) {
+  const room = await getRoom(roomId);
+  must(room.status === 'playing', 'La partida no está en curso');
+  must((await members(room.id)).some((m) => m.user_id === uid), 'No participas en esta partida', 403);
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: gs } = await admin.from('game_states').select('state, version').eq('room_id', room.id).single();
+    must(gs, 'No hay estado de partida', 404);
+    const next = applyAction(gs!.state, action, uid, room.config, rng); // lanza Error con el motivo si es ilegal
+    const ins = await admin.from('game_actions').insert({ room_id: room.id, action_id: actionId, user_id: uid, action, version: gs!.version + 1 });
+    if (ins.error) { if (ins.error.code === '23505') return { ok: true, duplicate: true }; throw new Fail('No se pudo registrar la jugada'); }
+    const { data: upd } = await admin.from('game_states')
+      .update({ state: next, version: gs!.version + 1, updated_at: new Date().toISOString() })
+      .eq('room_id', room.id).eq('version', gs!.version).select('version');
+    if (upd?.length) {
+      if (next.phase === 'over') await admin.from('rooms').update({ status: 'finished' }).eq('id', room.id);
+      return { ok: true };
+    }
+    await admin.from('game_actions').delete().eq('room_id', room.id).eq('action_id', actionId); // otro jugador se adelantó: reintentar
+  }
+  throw new Fail('Hubo mucha actividad simultánea, inténtalo otra vez', 409);
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
+    const { data, error } = await admin.auth.getUser(token);
+    if (error || !data.user) return json({ error: 'Sesión no válida' }, 401);
+    return json(await handle(data.user.id, await req.json()));
+  } catch (e) {
+    return json({ error: (e as Error).message || 'Error' }, e instanceof Fail ? e.status : 400);
+  }
+});

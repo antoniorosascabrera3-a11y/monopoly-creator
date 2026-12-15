@@ -1,0 +1,27 @@
+# Estado del proyecto (sin maquillar)
+
+## Terminado y probado aquí
+- **Motor de reglas** (`supabase/functions/_shared/engine`): dados, movimiento, Salida, compra, alquileres (doble con grupo, casas, hotel, estaciones, servicios), construcción pareja, venta de casas, hipotecas/deshipoteca (+10 %), subastas, cárcel (dobles, fianza, carta, 3er intento), 11+10 cartas con efectos automáticos, impuestos, deudas, bancarrota, abandono, victoria por último jugador o por límite de rondas, validación de configuración.
+- **Negociación**: intercambio de propiedades, dinero o ambos; el otro jugador acepta o rechaza; se valida de nuevo al aceptar; no se pueden intercambiar propiedades de grupos con casas.
+- **35 pruebas automáticas** de economía, turnos, cárcel, cartas, subastas, negociación y bancarrota, más una **simulación de 24 partidas completas con 2–6 bots** (sin violaciones de invariantes; 13 terminaron con ganador dentro del límite de pasos, 35 bancarrotas). Esto detectó y corrigió un error real de redondeo al deshipotecar.
+- La **Edge Function compila** con Deno (`deno check`) y la **web compila** (`tsc` + `vite build`).
+
+## Escrito pero NO verificado contra un Supabase real
+No tengo acceso a tu proyecto de Supabase desde aquí, así que esto está sin probar en vivo:
+- Migración SQL/RLS (no la he ejecutado).
+- Edge Function desplegada y su comunicación con la web.
+- Tiempo real (Realtime + Presence) entre dos navegadores. La app además consulta el estado cada 5 s como red de seguridad.
+- Inicio de sesión anónimo (hay que activarlo, ver SETUP).
+- **La interfaz no se ha visto en un navegador** (no hay navegador en mi entorno): el diseño responsive, el tamaño del tablero en celulares y las animaciones pueden necesitar ajustes. Dime qué ves y lo corrijo.
+
+## Falta / limitaciones conocidas
+1. (Resuelto) La negociación ya está implementada: ver arriba.
+2. El editor permite cambiar nombres, precios, alquileres, impuestos, colores y cartas, pero **no** cambiar el tipo ni el orden de las 40 casillas.
+3. Un jugador desconectado **bloquea su turno**: solo él puede abandonar; el anfitrión no puede saltar turnos (a propósito, para que no pueda alterar la partida). Falta un “saltar turno tras X minutos”.
+4. Carta “paga a cada jugador” sin fondos: la deuda se paga al banco; “cobra a cada jugador”: cada uno paga lo que tenga hasta el monto.
+5. No hay límite de casas/hoteles del banco (32/12) ni vender hoteles por partes especiales.
+6. Fichas con imagen se guardan como imagen de 64×64 dentro de la base de datos (no en Storage).
+7. No hay vinculación de correo (la identidad es anónima y vive en el navegador).
+8. Sin límite de peticiones propio en la Edge Function (usa los límites de Supabase).
+9. El historial visible sale del estado de la partida (últimas 150 líneas); la tabla `game_actions` guarda el registro completo pero no hay pantalla para verlo.
+10. Las partidas con límite de rondas cuentan turnos, no rondas exactas, cuando hay jugadores eliminados.

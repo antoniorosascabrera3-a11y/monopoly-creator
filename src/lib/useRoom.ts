@@ -1,0 +1,46 @@
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from './supabase';
+import type { Config, GameState } from '@engine/index.ts';
+
+export interface Room { id: string; code: string; host: string; status: 'lobby' | 'playing' | 'finished'; config: Config }
+export interface RP { room_id: string; user_id: string; name: string; token: string; color: string; joined_at: string }
+
+export function useRoom(roomId: string, uid: string) {
+  const [room, setRoom] = useState<Room | null>(null);
+  const [players, setPlayers] = useState<RP[]>([]);
+  const [gs, setGs] = useState<{ state: GameState; version: number } | null>(null);
+  const [online, setOnline] = useState<Set<string>>(new Set());
+  const [connected, setConnected] = useState(true);
+  const [missing, setMissing] = useState(false);
+
+  const load = useCallback(async () => {
+    const [r, p, g] = await Promise.all([
+      supabase.from('rooms').select('*').eq('id', roomId).maybeSingle(),
+      supabase.from('room_players').select('*').eq('room_id', roomId).order('joined_at'),
+      supabase.from('game_states').select('state, version').eq('room_id', roomId).maybeSingle(),
+    ]);
+    if (r.error || p.error) { setConnected(false); return; }
+    setConnected(true);
+    if (!r.data) { setMissing(true); return; }
+    setRoom(r.data as Room); setPlayers((p.data ?? []) as RP[]);
+    if (g.data) setGs((prev) => (prev && prev.version >= g.data!.version ? prev : (g.data as { state: GameState; version: number })));
+  }, [roomId]);
+
+  useEffect(() => {
+    load();
+    const ch = supabase.channel(`room:${roomId}`, { config: { presence: { key: uid } } });
+    for (const table of ['rooms', 'room_players', 'game_states']) {
+      const filter = table === 'rooms' ? `id=eq.${roomId}` : `room_id=eq.${roomId}`;
+      ch.on('postgres_changes', { event: '*', schema: 'public', table, filter }, () => load());
+    }
+    ch.on('presence', { event: 'sync' }, () => setOnline(new Set(Object.keys(ch.presenceState()))));
+    ch.subscribe((status) => { if (status === 'SUBSCRIBED') ch.track({ at: Date.now() }); });
+    const poll = setInterval(load, 5000);              // red de seguridad si falla el tiempo real
+    const vis = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', vis);
+    window.addEventListener('online', load);
+    return () => { clearInterval(poll); document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', load); supabase.removeChannel(ch); };
+  }, [roomId, uid, load]);
+
+  return { room, players, gs, online, connected, missing, reload: load };
+}

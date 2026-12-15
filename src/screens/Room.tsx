@@ -1,0 +1,106 @@
+import { useEffect, useState } from 'react';
+import { useApp } from '../lib/ctx';
+import { api } from '../lib/api';
+import { useRoom, type Room as RoomT, type RP } from '../lib/useRoom';
+import { PRESET_COLORS, PRESET_TOKENS, loadTokens, type SavedToken } from '../lib/tokens';
+import { imageToToken } from '../lib/img';
+import { TokenIcon } from '../components/ui';
+import { Game } from './Game';
+
+const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
+
+function Lobby({ room, players, online, reload }: { room: Room_; players: RP[]; online: Set<string>; reload: () => Promise<void> }) {
+  const { uid, go, toast } = useApp();
+  const me = players.find((p) => p.user_id === uid);
+  const isHost = room.host === uid;
+  const [saved, setSaved] = useState<SavedToken[]>([]);
+  const [name, setName] = useState(me?.name ?? '');
+  const [emoji, setEmoji] = useState('');
+  useEffect(() => { loadTokens(uid).then(setSaved).catch(() => {}); }, [uid]);
+  useEffect(() => { if (me && !name) setName(me.name); }, [me, name]);
+
+  const patch = async (p: Record<string, string>) => { try { await api({ op: 'setPlayer', roomId: room.id, ...p }); await reload(); } catch (e) { toast(msg(e), 'err'); } };
+  const takenTok = (t: string) => players.some((p) => p.user_id !== uid && p.token === t);
+  const takenCol = (c: string) => players.some((p) => p.user_id !== uid && p.color === c);
+  const link = `${location.origin}${location.pathname}?sala=${room.code}`;
+  const r = room.config.rules;
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-4">
+      <div className="mb-4 flex items-center gap-3">
+        <button className="btn !px-3 !py-1.5" onClick={() => go({ name: 'menu' })}>← Menú</button>
+        <h1 className="display text-2xl">Sala de espera</h1>
+      </div>
+
+      <div className="panel mb-4 p-4 text-center">
+        <div className="muted text-sm">Comparte este código con tus amigos</div>
+        <div className="display my-1 text-5xl tracking-[0.25em]" aria-label={`Código ${room.code.split('').join(' ')}`}>{room.code}</div>
+        <div className="flex justify-center gap-2">
+          <button className="btn !py-1.5" onClick={() => { navigator.clipboard?.writeText(room.code); toast('Código copiado', 'ok'); }}>Copiar código</button>
+          <button className="btn !py-1.5" onClick={() => { navigator.clipboard?.writeText(link); toast('Enlace copiado', 'ok'); }}>Copiar enlace</button>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="panel p-4">
+          <h2 className="display mb-2 text-lg">Jugadores ({players.length}/6)</h2>
+          <ul className="space-y-2">
+            {players.map((p) => (
+              <li key={p.user_id} className="flex items-center gap-2">
+                <TokenIcon token={p.token} color={p.color} size={34} />
+                <span className="flex-1 truncate font-semibold">{p.name}{p.user_id === uid && ' (tú)'}{p.user_id === room.host && ' · anfitrión'}</span>
+                <span title={online.has(p.user_id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: online.has(p.user_id) ? 'var(--ok)' : '#9ca3af' }} />
+              </li>
+            ))}
+          </ul>
+          <p className="muted mt-3 text-xs">Dinero inicial ${r.startMoney} · Salida ${r.goSalary} · {r.auctions ? 'con' : 'sin'} subastas · {r.mortgages ? 'con' : 'sin'} hipotecas{r.maxTurns ? ` · máx. ${r.maxTurns} rondas` : ''}</p>
+        </div>
+
+        <div className="panel p-4">
+          <h2 className="display mb-2 text-lg">Tu ficha</h2>
+          <label className="lbl" htmlFor="pname">Nombre</label>
+          <div className="mb-3 flex gap-2"><input id="pname" className="field" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} /><button className="btn" onClick={() => patch({ name })}>Guardar</button></div>
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {[...PRESET_TOKENS, ...saved.map((s) => s.token)].map((t, i) => (
+              <button key={i} disabled={takenTok(t)} onClick={() => patch({ token: t })} aria-label="Elegir ficha" className="rounded-full p-0.5 disabled:opacity-30" style={{ outline: me?.token === t ? '3px solid var(--gold)' : undefined }}>
+                <TokenIcon token={t} color={me?.color ?? '#475569'} size={34} />
+              </button>
+            ))}
+          </div>
+          <div className="mb-3 flex flex-wrap gap-1.5">
+            {PRESET_COLORS.map((c) => <button key={c} disabled={takenCol(c)} onClick={() => patch({ color: c })} aria-label={`Color ${c}`} className="h-7 w-7 rounded-full ring-1 ring-black/30 disabled:opacity-25" style={{ background: c, outline: me?.color === c ? '3px solid var(--gold)' : undefined, outlineOffset: 1 }} />)}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input className="field !w-24" placeholder="Emoji" maxLength={4} value={emoji} onChange={(e) => setEmoji(e.target.value)} aria-label="Emoji propio" />
+            <button className="btn !py-1.5" disabled={!emoji.trim()} onClick={() => { patch({ token: emoji.trim() }); setEmoji(''); }}>Usar emoji</button>
+            <label className="btn !py-1.5 cursor-pointer">Subir imagen
+              <input type="file" accept="image/*" className="sr-only" onChange={async (e) => { const f = e.target.files?.[0]; if (!f) return; try { patch({ token: await imageToToken(f) }); } catch (er) { toast(msg(er), 'err'); } e.target.value = ''; }} />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        {isHost ? (
+          <button className="btn btn-brand" disabled={players.length < 2} onClick={async () => { try { await api({ op: 'start', roomId: room.id }); await reload(); } catch (e) { toast(msg(e), 'err'); } }}>Iniciar partida</button>
+        ) : <span className="muted text-sm">Esperando a que el anfitrión inicie la partida…</span>}
+        {isHost && players.length < 2 && <span className="muted text-sm">Necesitas al menos 2 jugadores.</span>}
+        <span className="flex-1" />
+        <button className="btn" onClick={async () => { try { await api({ op: 'leave', roomId: room.id }); go({ name: 'menu' }); } catch (e) { toast(msg(e), 'err'); } }}>Salir de la sala</button>
+      </div>
+    </div>
+  );
+}
+type Room_ = RoomT;
+
+export function RoomScreen({ roomId }: { roomId: string }) {
+  const { uid, go } = useApp();
+  const { room, players, gs, online, connected, missing, reload } = useRoom(roomId, uid);
+  if (missing) return <div className="p-8 text-center"><p className="mb-3">Esta sala ya no existe.</p><button className="btn" onClick={() => go({ name: 'menu' })}>Volver al menú</button></div>;
+  if (!room) return <div className="p-8 text-center muted">Cargando sala…</div>;
+  if (room.status === 'lobby' || !gs) {
+    if (room.status !== 'lobby') return <div className="p-8 text-center muted">Cargando partida…</div>;
+    return <Lobby room={room} players={players} online={online} reload={reload} />;
+  }
+  return <Game room={room} players={players} state={gs.state} online={online} connected={connected} reload={reload} />;
+}
