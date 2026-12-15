@@ -1,0 +1,541 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { classicBoard, type Config, type GameState, type Tile } from '@engine/index.ts';
+import { clone as cloneDeep } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { loadModel, measure, normalize, type NormSpec } from './gltfLoader';
+import { BOARD_SHIFT, BOARD_TOP_Y, CORNER, HALF, TILE, houseSlot, slotFor, tileAt, tileCenter, tileFrame, yawOf } from './board3dLayout';
+import { VEHICLE_LENGTH, vehicleFor } from './vehicles3d';
+
+export type ViewPreset = 'angular' | 'cenital';
+export interface SceneStatus { loading: number; failed: string[] }
+export interface SceneOptions { dark: boolean; onPick: (tile: number) => void; onStatus: (s: SceneStatus) => void; onContextLost?: () => void }
+
+const PRESETS: Record<ViewPreset, { dist: number; polar: number; azimuth: number }> = {
+  angular: { dist: 2750, polar: THREE.MathUtils.degToRad(50), azimuth: 0 },
+  cenital: { dist: 2150, polar: 0.0008, azimuth: 0 },
+};
+const LOAD_TIMEOUT = 30000;
+const HOP_MS = 170;
+const DICE_SIZE = 46;
+const DICE_REST: [number, number][] = [[-70, 70], [55, 20]];
+/** Cara del dado que mira hacia cada eje del modelo dice.glb (comprobado contra la textura): 1=+Z 2=+X 3=−Y 4=+Y 5=−X 6=−Z */
+const FACE_NORMAL: Record<number, THREE.Vector3> = {
+  1: new THREE.Vector3(0, 0, 1), 2: new THREE.Vector3(1, 0, 0), 3: new THREE.Vector3(0, -1, 0),
+  4: new THREE.Vector3(0, 1, 0), 5: new THREE.Vector3(-1, 0, 0), 6: new THREE.Vector3(0, 0, -1),
+};
+const HOUSE_SPEC: NormSpec = { rotate: [-Math.PI / 2, 0, 0], fit: { axis: 'x', size: 24 } }; // casa.glb viene con Z hacia arriba
+const HOTEL_SPEC: NormSpec = { ...HOUSE_SPEC, scale: 1.32 };
+
+const ease = (k: number) => (k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2);
+const shortest = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+const tileSig = (b: Tile[]) => b.map((t) => [t.name, t.type, t.color ?? '', t.price ?? '', t.amount ?? ''].join('|')).join(';');
+const CLASSIC_SIG = tileSig(classicBoard());
+
+interface Waypoint { pos: THREE.Vector3; dur: number; arc: number }
+interface Token {
+  idx: number; group: THREE.Group; holder: THREE.Group; turnRing: THREE.Mesh;
+  pos: THREE.Vector3; lift: number; yaw: number; yawTarget: number; scale: number; scaleTarget: number;
+  path: Waypoint[]; seg: { from: THREE.Vector3; t0: number; wp: Waypoint } | null;
+  placed: boolean; lastTile: number; finalYaw: number; fallback: THREE.Object3D | null;
+}
+interface Die { group: THREE.Group; holder: THREE.Group; shadow: THREE.Mesh; anim: DieAnim | null; rest: THREE.Vector3; q: THREE.Quaternion; fallback: THREE.Object3D | null }
+interface DieAnim { t0: number; dur: number; from: THREE.Vector3; to: THREE.Vector3; qFinal: THREE.Quaternion; axis: THREE.Vector3; spin: number }
+interface Instanced { meshes: THREE.InstancedMesh[]; local: THREE.Matrix4[] }
+const freeInstanced = (i: Instanced | null, remove: (m: THREE.Object3D) => void) => {
+  if (!i) return;
+  for (const m of i.meshes) { remove(m); m.dispose(); if (m.userData.ownGeo) { m.geometry.dispose(); [m.material].flat().forEach((x) => x.dispose()); } }
+};
+
+export class GameScene {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private controls: OrbitControls;
+  private root = new THREE.Group();
+  private boardHolder = new THREE.Group();
+  private table: THREE.Mesh;
+  private ro: ResizeObserver;
+  private raf = 0;
+  private disposed = false;
+  private owned: { dispose(): void }[] = [];
+  private env: THREE.Texture;
+  private blobTex: THREE.CanvasTexture;
+  private camAnim: { t0: number; dur: number; from: THREE.Spherical; to: THREE.Spherical; target0: THREE.Vector3 } | null = null;
+  private last = 0;
+
+  private state: GameState | null = null;
+  private cfg: Config | null = null;
+  private tokens = new Map<string, Token>();
+  private dice: Die[] = [];
+  private lastRollKey: string | null = null;
+  private holdUntil = 0;
+  private boardMode: 'glb' | 'custom' | null = null;
+  private boardSig = '';
+  private houses: Instanced | null = null;
+  private hotels: Instanced | null = null;
+  private houseFallback = true;
+  private markers: THREE.InstancedMesh;
+  private status: SceneStatus = { loading: 0, failed: [] };
+  private down: { x: number; y: number; t: number } | null = null;
+  private ray = new THREE.Raycaster();
+  private plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -BOARD_TOP_Y);
+
+  constructor(private mount: HTMLElement, private opts: SceneOptions) {
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); // lanza si no hay WebGL
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
+    const canvas = this.renderer.domElement;
+    canvas.style.cssText = 'display:block;width:100%;height:100%;outline:none';
+    canvas.setAttribute('aria-label', 'Tablero 3D de Monopoly');
+    canvas.addEventListener('webglcontextlost', this.onLost);
+    canvas.addEventListener('webglcontextrestored', this.onRestored);
+    canvas.addEventListener('pointerdown', this.onDown);
+    canvas.addEventListener('pointerup', this.onUp);
+    mount.appendChild(canvas);
+
+    this.camera = new THREE.PerspectiveCamera(40, 1, 50, 9000);
+    this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.enableDamping = true; this.controls.dampingFactor = 0.12;
+    this.controls.enablePan = false; this.controls.minDistance = 380; this.controls.maxDistance = 3600;
+    this.controls.maxPolarAngle = THREE.MathUtils.degToRad(80);
+    this.controls.addEventListener('change', this.requestRender);
+
+    // Iluminación: entorno suave (reflejos de pintura) + sol + hemisférica. Sin sombras dinámicas (se usan sombras "blob").
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; pmrem.dispose();
+    this.scene.environment = this.env; this.scene.environmentIntensity = 0.55;
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 0.55));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.15); sun.position.set(-700, 1400, 900); this.scene.add(sun);
+
+    const tableMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    this.table = new THREE.Mesh(new THREE.CircleGeometry(6000, 48), tableMat);
+    this.table.rotation.x = -Math.PI / 2; this.table.position.y = -4.2;
+    this.scene.add(this.table); this.owned.push(this.table.geometry, tableMat);
+    this.setDark(opts.dark);
+
+    this.blobTex = this.makeBlobTexture(); this.owned.push(this.blobTex);
+    this.scene.add(this.root); this.root.add(this.boardHolder);
+
+    const markGeo = new THREE.CylinderGeometry(11, 11, 4, 20);
+    const markMat = new THREE.MeshStandardMaterial({ roughness: 0.45, metalness: 0.1 });
+    this.markers = new THREE.InstancedMesh(markGeo, markMat, 32); this.markers.count = 0; this.markers.frustumCulled = false;
+    this.root.add(this.markers); this.owned.push(markGeo, markMat, this.markers);
+
+    this.createDice();
+    this.setView('angular', false);
+    this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(mount); this.resize();
+    this.buildFallbackBuildings();
+    this.loadBuildings();
+    this.requestRender();
+  }
+
+  /* ───────── API pública ───────── */
+
+  sync(state: GameState, cfg: Config, rollKey: string) {
+    if (this.disposed) return;
+    this.state = state; this.cfg = cfg;
+    this.syncBoard();
+    this.syncDice(rollKey);
+    this.syncPlayers();
+    this.syncBuildings();
+    this.requestRender();
+  }
+
+  setView(p: ViewPreset, animate = true) {
+    const to = PRESETS[p];
+    const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
+    this.camAnim = { t0: performance.now(), dur: animate ? 650 : 0, from, to: new THREE.Spherical(to.dist, to.polar, to.azimuth), target0: this.controls.target.clone() };
+    this.requestRender();
+  }
+
+  setDark(dark: boolean) {
+    this.scene.background = new THREE.Color(dark ? '#0b1511' : '#e9efec');
+    (this.table.material as THREE.MeshBasicMaterial).color.set(dark ? '#0f1d17' : '#d9e3de');
+    this.requestRender();
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true; cancelAnimationFrame(this.raf); this.ro.disconnect();
+    const c = this.renderer.domElement;
+    c.removeEventListener('webglcontextlost', this.onLost); c.removeEventListener('webglcontextrestored', this.onRestored);
+    c.removeEventListener('pointerdown', this.onDown); c.removeEventListener('pointerup', this.onUp);
+    this.controls.removeEventListener('change', this.requestRender); this.controls.dispose();
+    this.scene.traverse((o) => { // recursos propios (los de los .glb en caché se liberan con el contexto de WebGL)
+      const m = o as THREE.Mesh; if (m.userData?.own) { m.geometry?.dispose(); const mats = Array.isArray(m.material) ? m.material : [m.material]; mats.forEach((x) => { (x as THREE.MeshBasicMaterial | undefined)?.map?.dispose(); x?.dispose(); }); }
+    });
+    freeInstanced(this.houses, () => {}); freeInstanced(this.hotels, () => {});
+    for (const o of this.owned) o.dispose();
+    this.env.dispose(); this.scene.clear();
+    this.renderer.dispose(); this.renderer.forceContextLoss();
+    c.remove();
+  }
+
+  /* ───────── Bucle (solo dibuja cuando hay algo que mover) ───────── */
+
+  private requestRender = () => { if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.frame); };
+
+  private frame = (now: number) => {
+    this.raf = 0; if (this.disposed) return;
+    const dt = Math.min(0.05, Math.max(0.001, (now - (this.last || now - 16)) / 1000)); this.last = now;
+    let busy = false;
+    busy = this.updateCamera(now) || busy;
+    busy = this.updateTokens(now, dt) || busy;
+    busy = this.updateDice(now) || busy;
+    this.controls.update();
+    this.renderer.render(this.scene, this.camera);
+    if (busy) this.requestRender(); else this.last = 0;
+  };
+
+  private resize() {
+    const w = Math.max(1, this.mount.clientWidth), h = Math.max(1, this.mount.clientHeight);
+    this.renderer.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); this.requestRender();
+  }
+  private onLost = (e: Event) => { e.preventDefault(); this.opts.onContextLost?.(); };
+  private onRestored = () => this.requestRender();
+
+  private updateCamera(now: number) {
+    const a = this.camAnim; if (!a) return false;
+    const k = a.dur <= 0 ? 1 : Math.min(1, (now - a.t0) / a.dur), e = ease(k);
+    const s = new THREE.Spherical(
+      THREE.MathUtils.lerp(a.from.radius, a.to.radius, e), THREE.MathUtils.lerp(a.from.phi, Math.max(0.0008, a.to.phi), e),
+      a.from.theta + shortest(a.to.theta - a.from.theta) * e);
+    this.controls.target.lerpVectors(a.target0, new THREE.Vector3(0, 0, 0), e);
+    this.camera.position.setFromSpherical(s).add(this.controls.target); this.camera.lookAt(this.controls.target);
+    if (k >= 1) this.camAnim = null;
+    return k < 1;
+  }
+
+  /* ───────── Selección de casillas con toque/clic ───────── */
+
+  private onDown = (e: PointerEvent) => { this.down = { x: e.clientX, y: e.clientY, t: performance.now() }; };
+  private onUp = (e: PointerEvent) => {
+    const d = this.down; this.down = null;
+    if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6 || performance.now() - d.t > 600) return;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    const p = this.ray.ray.intersectPlane(this.plane, new THREE.Vector3());
+    if (!p) return;
+    const t = tileAt(p.x, p.z); if (t >= 0) this.opts.onPick(t);
+  };
+
+  /* ───────── Carga de modelos con respaldo ───────── */
+
+  private track<T>(name: string, p: Promise<T>): Promise<T | null> {
+    this.status = { ...this.status, loading: this.status.loading + 1 }; this.opts.onStatus(this.status);
+    return p.then((v) => v, () => { if (!this.disposed) this.status = { ...this.status, failed: [...this.status.failed, name] }; return null; })
+      .finally(() => { if (this.disposed) return; this.status = { ...this.status, loading: this.status.loading - 1 }; this.opts.onStatus(this.status); this.requestRender(); }) as Promise<T | null>;
+  }
+  private load(name: string) { return this.track(name, loadModel(name, { timeoutMs: LOAD_TIMEOUT })); }
+
+  private own<T extends THREE.Object3D>(o: T): T { o.traverse((c) => { c.userData.own = true; }); return o; }
+
+  /* ───────── Tablero ───────── */
+
+  private syncBoard() {
+    const cfg = this.cfg!; const sig = tileSig(cfg.board);
+    const mode = sig === CLASSIC_SIG ? 'glb' : 'custom';
+    if (mode === this.boardMode && (mode === 'glb' || sig === this.boardSig)) return;
+    this.boardMode = mode; this.boardSig = sig;
+    this.clearHolder(this.boardHolder);
+    // mientras llega el modelo (o si el tablero está personalizado) se muestra el tablero dibujado a partir de la configuración
+    const custom = this.own(this.makeCustomBoard(cfg)); this.boardHolder.add(custom);
+    if (mode === 'glb') {
+      this.load('board').then((tpl) => {
+        if (!tpl || this.disposed || this.boardMode !== 'glb') return;
+        const b = normalizeBoard(tpl);
+        this.clearHolder(this.boardHolder); this.boardHolder.add(b); this.requestRender();
+      });
+    }
+  }
+  private clearHolder(h: THREE.Group) {
+    for (const c of [...h.children]) { h.remove(c); c.traverse((o) => { const m = o as THREE.Mesh; if (m.userData?.own) { m.geometry?.dispose(); const mats = Array.isArray(m.material) ? m.material : [m.material]; mats.forEach((x) => { (x as THREE.MeshStandardMaterial | undefined)?.map?.dispose(); x?.dispose(); }); } }); }
+  }
+
+  private makeCustomBoard(cfg: Config): THREE.Group {
+    const coarse = matchMedia('(pointer: coarse)').matches;
+    const N = coarse ? 1536 : 2048, k = N / (2 * HALF);
+    const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d')!;
+    g.fillStyle = '#cfe6d4'; g.fillRect(0, 0, N, N);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    const ICON: Record<string, string> = { go: '⬅', jail: '🔒', parking: '🅿️', gotojail: '👮', chance: '❓', chest: '🎁', tax: '💸', station: '🚂', utility: '💡' };
+    cfg.board.forEach((t, i) => {
+      const f = tileFrame(i); const horiz = Math.abs(f.t.x) > 0; // fila superior/inferior: ancho en X
+      const w = (f.corner ? CORNER : horiz ? TILE : CORNER) * k, h = (f.corner ? CORNER : horiz ? CORNER : TILE) * k;
+      const x = (f.c.x + HALF) * k - w / 2, y = (f.c.z + HALF) * k - h / 2;
+      g.fillStyle = '#f7fbf6'; g.fillRect(x, y, w, h); g.strokeStyle = '#10202e'; g.lineWidth = Math.max(2, N / 700); g.strokeRect(x, y, w, h);
+      if (t.type === 'property' && t.color) { // franja de color hacia el centro
+        const band = 41 * k; g.fillStyle = t.color;
+        if (horiz) g.fillRect(x, f.n.z > 0 ? y + h - band : y, w, band); else g.fillRect(f.n.x > 0 ? x + w - band : x, y, band, h);
+        g.strokeRect(horiz ? x : f.n.x > 0 ? x + w - band : x, horiz ? (f.n.z > 0 ? y + h - band : y) : y, horiz ? w : band, horiz ? band : h);
+      }
+      const cx = x + w / 2, cy = y + h / 2 - (t.type === 'property' ? (horiz ? (f.n.z > 0 ? 14 : -14) * k / 2 : 0) : 0);
+      g.fillStyle = '#10202e'; const fs = (f.corner ? 17 : 15) * k * 1.05; g.font = `700 ${fs}px system-ui, sans-serif`;
+      if (ICON[t.type]) { g.font = `${fs * 2.3}px system-ui, sans-serif`; g.fillText(ICON[t.type], cx, cy - fs * 1.2); g.font = `700 ${fs}px system-ui, sans-serif`; }
+      wrapText(g, t.name, cx + (horiz ? 0 : f.n.x > 0 ? -12 * k : 12 * k), cy + (ICON[t.type] ? fs * 1.0 : -fs * 0.6), w * 0.86, fs * 1.1);
+      const price = t.price ?? t.amount; if (price) { g.fillStyle = '#4b5b66'; g.fillText(`$${price}`, cx, y + h - fs * 1.1); }
+    });
+    g.fillStyle = '#c8102e'; g.save(); g.translate(N / 2, N / 2); g.rotate(-0.42); g.fillRect(-N * 0.27, -N * 0.065, N * 0.54, N * 0.13);
+    g.fillStyle = '#fff'; g.font = `800 ${N * 0.064}px Georgia, serif`; g.fillText('MONOPOLY', 0, 0); g.restore();
+    const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    const group = new THREE.Group();
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, 2 * HALF), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+    top.rotation.x = -Math.PI / 2; top.position.y = BOARD_TOP_Y;
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(2 * HALF + 40, 10, 2 * HALF + 40), new THREE.MeshStandardMaterial({ color: 0x14231c, roughness: 0.8 }));
+    slab.position.y = BOARD_TOP_Y - 5.2;
+    group.add(top, slab); return group;
+  }
+
+  /* ───────── Fichas ───────── */
+
+  private makeBlob(radius: number) {
+    const mat = new THREE.MeshBasicMaterial({ map: this.blobTex, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const m = new THREE.Mesh(new THREE.CircleGeometry(radius, 24), mat); m.rotation.x = -Math.PI / 2; m.position.y = 0.25; m.renderOrder = 1;
+    return m;
+  }
+  private makeBlobTexture() {
+    const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(64, 64, 4, 64, 64, 62); gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(0.6, 'rgba(0,0,0,.28)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+  }
+  private ringMesh(color: THREE.ColorRepresentation, r0: number, r1: number, y: number, opacity = 1) {
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3 });
+    const m = new THREE.Mesh(new THREE.RingGeometry(r0, r1, 40), mat); m.rotation.x = -Math.PI / 2; m.position.y = y; m.renderOrder = 2; return m;
+  }
+  /** Coche sencillo del color del jugador, usado mientras llega el .glb o si falla la carga. */
+  private makeFallbackCar(color: THREE.ColorRepresentation) {
+    const g = new THREE.Group(); const body = new THREE.MeshStandardMaterial({ color, roughness: 0.45, metalness: 0.2 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f24, roughness: 0.7 }); const glass = new THREE.MeshStandardMaterial({ color: 0xcfe8f5, roughness: 0.2 });
+    const b = new THREE.Mesh(new THREE.BoxGeometry(VEHICLE_LENGTH, 12, 30), body); b.position.y = 12;
+    const c = new THREE.Mesh(new THREE.BoxGeometry(34, 11, 25), glass); c.position.set(-3, 23.5, 0);
+    g.add(b, c);
+    for (const [x, z] of [[-23, 15], [23, 15], [-23, -15], [23, -15]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(7, 7, 5, 14), dark); w.rotation.x = Math.PI / 2; w.position.set(x, 7, z); g.add(w); }
+    return this.own(g);
+  }
+
+  private createToken(id: string, idx: number, color: string): Token {
+    const group = new THREE.Group(); const holder = new THREE.Group(); group.add(holder);
+    const fallback = this.makeFallbackCar(color); holder.add(fallback);
+    const shadow = this.makeBlob(52); shadow.userData.own = false; group.add(shadow); this.owned.push(shadow.geometry, shadow.material as THREE.Material);
+    const ring = this.ringMesh(color, 33, 37.5, 0.45); group.add(ring); this.owned.push(ring.geometry, ring.material as THREE.Material);
+    const turnRing = this.ringMesh(0xffffff, 40.5, 44.5, 0.5, 0.95); turnRing.visible = false; group.add(turnRing); this.owned.push(turnRing.geometry, turnRing.material as THREE.Material);
+    this.root.add(group);
+    const tk: Token = { idx, group, holder, turnRing, pos: new THREE.Vector3(), lift: 0, yaw: 0, yawTarget: 0, scale: 1, scaleTarget: 1, path: [], seg: null, placed: false, lastTile: 0, finalYaw: 0, fallback };
+    this.tokens.set(id, tk);
+    const v = vehicleFor(idx);
+    this.load(v.id).then((tpl) => {
+      if (!tpl || this.disposed) return;
+      const m = normalize(tpl, { yaw: v.yaw, fit: { axis: 'horizontal', size: VEHICLE_LENGTH }, trim: 0.001 });
+      if (tk.fallback) { holder.remove(tk.fallback); tk.fallback.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh) { x.geometry.dispose(); (x.material as THREE.Material).dispose(); } }); tk.fallback = null; }
+      holder.add(m); this.requestRender();
+    });
+    return tk;
+  }
+
+  private syncPlayers() {
+    const s = this.state!;
+    const groups = new Map<string, string[]>();
+    const keyOf = (p: GameState['players'][number]) => (p.pos === 10 ? `10:${p.inJail ? 1 : 0}` : String(p.pos));
+    for (const p of s.players) if (!p.bankrupt) { const k = keyOf(p); const l = groups.get(k); if (l) l.push(p.id); else groups.set(k, [p.id]); }
+    s.players.forEach((p, idx) => {
+      const tk = this.tokens.get(p.id) ?? this.createToken(p.id, idx, p.color);
+      tk.group.visible = !p.bankrupt; if (p.bankrupt) return;
+      const list = groups.get(keyOf(p))!; const slot = slotFor(p.pos, list.indexOf(p.id), list.length, { jail: p.inJail });
+      const fin = new THREE.Vector3(slot.pos.x, 0, slot.pos.z);
+      tk.finalYaw = yawOf(slot.heading.x, slot.heading.z); tk.scaleTarget = slot.scale;
+      tk.turnRing.visible = idx === s.turn && s.phase !== 'over';
+      if (!tk.placed) { tk.placed = true; tk.pos.copy(fin); tk.yaw = tk.yawTarget = tk.finalYaw; tk.scale = tk.scaleTarget; tk.lastTile = p.pos; return; }
+      if (tk.lastTile !== p.pos) {
+        const d = (p.pos - tk.lastTile + 40) % 40;
+        if (d >= 1 && d <= 12) {
+          for (let k = 1; k < d; k++) tk.path.push({ pos: slotVec((tk.lastTile + k) % 40), dur: HOP_MS, arc: 14 });
+          tk.path.push({ pos: fin, dur: HOP_MS, arc: 14 });
+        } else tk.path.push({ pos: fin, dur: 650, arc: 90 }); // salto (cárcel, carta…)
+        tk.lastTile = p.pos; tk.yawTarget = tk.yaw;
+      } else if (tk.path.length) tk.path[tk.path.length - 1].pos.copy(fin);
+      else if (tk.seg) tk.seg.wp.pos.copy(fin);
+      else if (tk.pos.distanceTo(fin) > 1) tk.path.push({ pos: fin, dur: 260, arc: 0 }); // se reacomoda al llegar otro jugador
+    });
+  }
+
+  private updateTokens(now: number, dt: number) {
+    let busy = false;
+    for (const tk of this.tokens.values()) {
+      if (!tk.group.visible) continue;
+      if (!tk.seg && tk.path.length && now >= this.holdUntil) {
+        const wp = tk.path.shift()!; tk.seg = { from: tk.pos.clone(), t0: now, wp };
+        const dx = wp.pos.x - tk.pos.x, dz = wp.pos.z - tk.pos.z; if (Math.hypot(dx, dz) > 8) tk.yawTarget = yawOf(dx, dz);
+      }
+      if (!tk.seg && !tk.path.length) tk.yawTarget = tk.finalYaw;
+      if (tk.seg) {
+        const k = Math.min(1, (now - tk.seg.t0) / tk.seg.wp.dur);
+        tk.pos.lerpVectors(tk.seg.from, tk.seg.wp.pos, ease(k)); tk.lift = Math.sin(Math.PI * k) * tk.seg.wp.arc;
+        if (k >= 1) { tk.pos.copy(tk.seg.wp.pos); tk.seg = null; tk.lift = 0; }
+        busy = true;
+      } else if (tk.path.length) busy = true; // esperando a que termine el dado
+      const dy = shortest(tk.yawTarget - tk.yaw);
+      if (Math.abs(dy) > 0.002) { tk.yaw += dy * Math.min(1, dt * 14); busy = true; } else tk.yaw = tk.yawTarget;
+      const ds = tk.scaleTarget - tk.scale; if (Math.abs(ds) > 0.002) { tk.scale += ds * Math.min(1, dt * 10); busy = true; } else tk.scale = tk.scaleTarget;
+      tk.group.position.set(tk.pos.x, BOARD_TOP_Y, tk.pos.z); tk.group.rotation.y = tk.yaw; tk.group.scale.setScalar(tk.scale);
+      tk.holder.position.y = tk.lift; // el salto solo levanta la ficha; anillo y sombra se quedan en el tablero
+    }
+    return busy;
+  }
+
+  /* ───────── Dados ───────── */
+
+  private makeFallbackDie() {
+    const face = (n: number) => {
+      const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!; g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = n === 1 ? '#c8102e' : '#10202e'; const P = [[], [[64, 64]], [[34, 34], [94, 94]], [[34, 34], [64, 64], [94, 94]], [[34, 34], [94, 34], [34, 94], [94, 94]], [[34, 34], [94, 34], [64, 64], [34, 94], [94, 94]], [[34, 30], [94, 30], [34, 64], [94, 64], [34, 98], [94, 98]]][n] as number[][];
+      for (const [x, y] of P) { g.beginPath(); g.arc(x, y, 11, 0, 7); g.fill(); } return new THREE.CanvasTexture(c);
+    };
+    // orden de BoxGeometry: +X −X +Y −Y +Z −Z  → mismas caras que dice.glb
+    const mats = [2, 5, 4, 3, 1, 6].map((n) => new THREE.MeshStandardMaterial({ map: face(n), roughness: 0.5 }));
+    const m = new THREE.Mesh(new THREE.BoxGeometry(DICE_SIZE, DICE_SIZE, DICE_SIZE), mats); m.position.y = 0; return this.own(m);
+  }
+
+  private createDice() {
+    for (let i = 0; i < 2; i++) {
+      const group = new THREE.Group(); const holder = new THREE.Group(); group.add(holder);
+      const fb = this.makeFallbackDie(); holder.add(fb);
+      const shadow = this.makeBlob(30); this.scene.add(shadow); this.owned.push(shadow.geometry, shadow.material as THREE.Material);
+      group.visible = false; shadow.visible = false; this.root.add(group);
+      this.dice.push({ group, holder, shadow, anim: null, rest: new THREE.Vector3(DICE_REST[i][0], 0, DICE_REST[i][1]), q: new THREE.Quaternion(), fallback: fb });
+    }
+    this.load('dice').then((tpl) => {
+      if (!tpl || this.disposed) return;
+      for (const d of this.dice) {
+        const m = normalize(tpl, { fit: { axis: 'max', size: DICE_SIZE } }); m.position.y = -DICE_SIZE / 2; // el cubo gira alrededor de su centro
+        if (d.fallback) { d.holder.remove(d.fallback); d.fallback.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh) { x.geometry.dispose(); [x.material].flat().forEach((q) => { (q as THREE.MeshStandardMaterial).map?.dispose(); q.dispose(); }); } }); d.fallback = null; }
+        d.holder.add(m);
+      }
+      this.requestRender();
+    });
+  }
+  private qForValue(v: number, yaw: number) {
+    const n = FACE_NORMAL[Math.min(6, Math.max(1, v))];
+    return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw).multiply(new THREE.Quaternion().setFromUnitVectors(n, new THREE.Vector3(0, 1, 0)));
+  }
+  private syncDice(rollKey: string) {
+    const dv = this.state!.dice; const first = this.lastRollKey === null; const changed = rollKey !== this.lastRollKey;
+    this.lastRollKey = rollKey;
+    if (!dv || (!first && !changed)) return;
+    const now = performance.now();
+    this.dice.forEach((d, i) => {
+      const jitter = () => (Math.random() - 0.5) * 50;
+      d.rest.set(DICE_REST[i][0] + jitter(), BOARD_TOP_Y + DICE_SIZE / 2, DICE_REST[i][1] + jitter());
+      const qFinal = this.qForValue(dv[i], (Math.random() - 0.5) * 1.0);
+      d.group.visible = true; d.shadow.visible = true;
+      if (first) { d.group.position.copy(d.rest); d.group.quaternion.copy(qFinal); d.q.copy(qFinal); d.anim = null; this.placeShadow(d, 0); return; }
+      d.anim = { t0: now + i * 130, dur: 1300, from: new THREE.Vector3(d.rest.x + 160 + Math.random() * 120, 0, d.rest.z + 420 + Math.random() * 120), to: d.rest.clone(), qFinal, axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), spin: (5 + Math.random() * 3) * Math.PI * 2 };
+    });
+    if (!first) this.holdUntil = now + 1500; // las fichas esperan a que los dados terminen de rodar
+  }
+  private placeShadow(d: Die, h: number) {
+    d.shadow.position.set(d.group.position.x, BOARD_TOP_Y + 0.25, d.group.position.z);
+    d.shadow.scale.setScalar(1 + h / 260); (d.shadow.material as THREE.MeshBasicMaterial).opacity = Math.max(0.25, 1 - h / 500);
+  }
+  private updateDice(now: number) {
+    let busy = false;
+    for (const d of this.dice) {
+      const a = d.anim; if (!a) continue;
+      const k = Math.max(0, Math.min(1, (now - a.t0) / a.dur));
+      if (now < a.t0) { d.group.visible = false; d.shadow.visible = false; busy = true; continue; }
+      d.group.visible = true; d.shadow.visible = true;
+      const e = 1 - Math.pow(1 - k, 3);
+      const x = THREE.MathUtils.lerp(a.from.x, a.to.x, e), z = THREE.MathUtils.lerp(a.from.z, a.to.z, e);
+      const h = 300 * Math.pow(1 - k, 2) * Math.abs(Math.cos(Math.PI * 1.75 * k));
+      d.group.position.set(x, a.to.y + h, z);
+      d.group.quaternion.copy(new THREE.Quaternion().setFromAxisAngle(a.axis, a.spin * (1 - e))).multiply(a.qFinal);
+      this.placeShadow(d, h);
+      if (k >= 1) { d.anim = null; d.group.position.copy(a.to); d.group.quaternion.copy(a.qFinal); d.q.copy(a.qFinal); this.placeShadow(d, 0); } else busy = true;
+    }
+    return busy;
+  }
+
+  /* ───────── Casas, hoteles y marcadores de dueño ───────── */
+
+  private makeFallbackHouse(color: number, hotel: boolean) {
+    const g = new THREE.Group(); const m = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
+    const w = hotel ? 32 : 24;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(w, hotel ? 20 : 14, hotel ? 22 : 18), m); body.position.y = hotel ? 10 : 7;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.78, 9, 4), m); roof.rotation.y = Math.PI / 4; roof.position.y = (hotel ? 20 : 14) + 4.5;
+    g.add(body, roof); return this.own(g);
+  }
+  private buildInstanced(group: THREE.Object3D, capacity: number, own = false): Instanced {
+    group.updateMatrixWorld(true); const meshes: THREE.InstancedMesh[] = [], local: THREE.Matrix4[] = [];
+    group.traverse((o) => {
+      const m = o as THREE.Mesh; if (!m.isMesh) return;
+      const im = new THREE.InstancedMesh(m.geometry, m.material, capacity); im.count = 0; im.frustumCulled = false; im.userData.ownGeo = own;
+      meshes.push(im); local.push(m.matrixWorld.clone()); this.root.add(im);
+    });
+    return { meshes, local };
+  }
+  private dropInstanced(i: Instanced | null) { freeInstanced(i, (m) => this.root.remove(m)); }
+  private buildFallbackBuildings() {
+    this.houses = this.buildInstanced(this.makeFallbackHouse(0x1fa35a, false), 96, true);
+    this.hotels = this.buildInstanced(this.makeFallbackHouse(0xd42a2a, true), 32, true);
+  }
+  private loadBuildings() {
+    Promise.all([this.load('casa'), this.load('hotel')]).then(([casa, hotel]) => {
+      if (this.disposed || !casa || !hotel) return;
+      this.dropInstanced(this.houses); this.dropInstanced(this.hotels);
+      this.houses = this.buildInstanced(normalize(casa, HOUSE_SPEC), 96);
+      this.hotels = this.buildInstanced(normalize(hotel, HOTEL_SPEC), 32);
+      this.houseFallback = false; if (this.state) this.syncBuildings(); this.requestRender();
+    });
+  }
+
+  private syncBuildings() {
+    const s = this.state!; if (!this.houses || !this.hotels) return;
+    const M = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), AX = new THREE.Vector3(0, 1, 0);
+    let nh = 0, nt = 0, nm = 0; const c = new THREE.Color();
+    for (const [key, o] of Object.entries(s.props)) {
+      const i = +key; const f = tileFrame(i);
+      // marcador del dueño (disco de su color en el borde exterior de la casilla)
+      const owner = s.players.find((p) => p.id === o.owner);
+      if (owner && nm < 32) {
+        const pos = { x: f.c.x - f.n.x * 72, z: f.c.z - f.n.z * 72 };
+        M.compose(P.set(pos.x, BOARD_TOP_Y + 2, pos.z), Q.identity(), S);
+        this.markers.setMatrixAt(nm, M); this.markers.setColorAt(nm, c.set(owner.color).lerp(new THREE.Color('#555555'), o.mortgaged ? 0.7 : 0)); nm++;
+      }
+      if (o.houses <= 0) continue;
+      Q.setFromAxisAngle(AX, yawOf(f.t.x, f.t.z));
+      if (o.houses >= 5) {
+        const p = houseSlot(i, 'hotel'); P.set(p.x, BOARD_TOP_Y, p.z);
+        M.compose(P, Q, S); this.hotels.meshes.forEach((m, k) => m.setMatrixAt(nt, new THREE.Matrix4().multiplyMatrices(M, this.hotels!.local[k]))); nt++;
+      } else {
+        for (let k = 0; k < o.houses; k++) {
+          const p = houseSlot(i, k); P.set(p.x, BOARD_TOP_Y, p.z); M.compose(P, Q, S);
+          this.houses.meshes.forEach((m, j) => m.setMatrixAt(nh, new THREE.Matrix4().multiplyMatrices(M, this.houses!.local[j]))); nh++;
+        }
+      }
+    }
+    for (const m of this.houses.meshes) { m.count = Math.min(nh, 96); m.instanceMatrix.needsUpdate = true; }
+    for (const m of this.hotels.meshes) { m.count = Math.min(nt, 32); m.instanceMatrix.needsUpdate = true; }
+    this.markers.count = nm; this.markers.instanceMatrix.needsUpdate = true; if (this.markers.instanceColor) this.markers.instanceColor.needsUpdate = true;
+  }
+}
+
+/** Punto por el que pasa una ficha al cruzar una casilla (en la cárcel, el centro de la esquina). */
+const slotVec = (tile: number) => { const s = tile === 10 ? { pos: tileCenter(10) } : slotFor(tile, 0, 1); return new THREE.Vector3(s.pos.x, 0, s.pos.z); };
+
+/** Coloca el tablero GLB con el centro de la zona jugable en el origen y verifica su escala (1500 unidades). */
+function normalizeBoard(tpl: THREE.Object3D): THREE.Group {
+  const g = new THREE.Group(); const b = cloneDeep(tpl) as THREE.Object3D; g.add(b);
+  const w = measure(g).getSize(new THREE.Vector3()).x;
+  if (Math.abs(w - 1500) <= 75) b.position.set(BOARD_SHIFT.x, 0, BOARD_SHIFT.z); // medidas tomadas del modelo original
+  else { // otro archivo de tablero: se escala y se centra por su caja
+    b.scale.setScalar(1500 / w); const bb = measure(g); b.position.set(-(bb.min.x + bb.max.x) / 2, 0, -(bb.min.z + bb.max.z) / 2);
+  }
+  return g;
+}
+
+function wrapText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lh: number) {
+  const words = text.split(' '); const lines: string[] = []; let cur = '';
+  for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (g.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
+  if (cur) lines.push(cur);
+  lines.slice(0, 3).forEach((l, i) => g.fillText(l, x, y + (i - (Math.min(3, lines.length) - 1) / 2) * lh));
+}

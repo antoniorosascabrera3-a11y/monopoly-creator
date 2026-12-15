@@ -343,7 +343,8 @@ export function applyAction(prev: GameState, a: Action, actor: string, cfg: Conf
       need(isTurn && (s.phase === 'roll' || s.phase === 'end'), 'Solo puedes negociar durante tu turno');
       need(!s.trade, 'Ya hay una oferta pendiente');
       need(typeof a.to === 'string' && a.to !== actor, 'Elige a otro jugador');
-      const tr: Trade = { from: actor, to: a.to, giveMoney: a.giveMoney, getMoney: a.getMoney, give: [...(a.give ?? [])], get: [...(a.get ?? [])] };
+      need(Array.isArray(a.give) && Array.isArray(a.get), 'Oferta inválida');
+      const tr: Trade = { from: actor, to: a.to, giveMoney: a.giveMoney, getMoney: a.getMoney, give: [...a.give], get: [...a.get] };
       checkTrade(s, cfg, tr); s.trade = tr;
       log(s, `${p.name} le propone un trato a ${pl(s, tr.to).name}.`); return done(s);
     }

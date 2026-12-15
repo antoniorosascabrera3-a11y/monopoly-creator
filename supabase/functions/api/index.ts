@@ -100,7 +100,7 @@ async function handle(uid: string, b: any) {
     }
     case 'action': {
       must(typeof b.actionId === 'string' && UUID.test(b.actionId), 'actionId inválido');
-      must(b.action && ACTIONS.includes(b.action.type), 'Acción desconocida');
+      must(b.action && ACTIONS.includes(b.action.type), `Acción desconocida: ${b.action?.type ?? 'sin tipo'}`);
       return await play(uid, b.roomId, b.actionId, b.action as Action);
     }
     default: throw new Fail('Operación desconocida');

@@ -25,3 +25,11 @@ No tengo acceso a tu proyecto de Supabase desde aquí, así que esto está sin p
 8. Sin límite de peticiones propio en la Edge Function (usa los límites de Supabase).
 9. El historial visible sale del estado de la partida (últimas 150 líneas); la tabla `game_actions` guarda el registro completo pero no hay pantalla para verlo.
 10. Las partidas con límite de rondas cuentan turnos, no rondas exactas, cuando hay jugadores eliminados.
+
+## Vista 3D (Three.js)
+- Solo vista: no toca servidor, reglas ni Supabase. Botón **2D/3D** en la cabecera de la partida (se guarda en localStorage `mc.view3d`); la vista 2D sigue intacta y se usa sola si WebGL falla.
+- Modelos en `public/models/`: board, dice, casa, hotel, payaso, clasico, deportivo, combi, coupe, futurista (.glb optimizados, ≈5 MB). Originales: `node scripts/optimize-models.mjs <carpeta-originales>`.
+- Vehículo por jugador según su orden en la partida (payaso, clásico, deportivo, combi, coupé, futurista). No es elegible en el lobby (requeriría cambio de esquema).
+- Tablero GLB solo si la configuración es la clásica; con tablero personalizado se usa un tablero generado (canvas).
+- Casa y hotel comparten forma (hotel rojo y más grande).
+- Sin verificar: GPU y móviles reales, partida real con Supabase, animación de dados en hardware real.

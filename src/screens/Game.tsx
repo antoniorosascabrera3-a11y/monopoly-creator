@@ -6,6 +6,7 @@ import { api, sendAction } from '../lib/api';
 import { beep } from '../lib/sound';
 import type { Room, RP } from '../lib/useRoom';
 import { Board } from '../components/Board';
+import { Board3DView } from '../components/Safe3D';
 import { Dice } from '../components/Dice';
 import { Modal, TokenIcon } from '../components/ui';
 import { TradeModal, TradeSummary } from '../components/Trade';
@@ -47,12 +48,15 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [tile, setTile] = useState<number | null>(null);
   const [leave, setLeave] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
+  // Vista 3D (por defecto) o 2D; se recuerda en este navegador. El 3D solo dibuja: no cambia ninguna regla ni acción.
+  const [view3d, setView3d] = useState(() => { try { return localStorage.getItem('mc.view3d') !== 'off'; } catch { return true; } });
+  const chooseView = (on: boolean) => { setView3d(on); try { localStorage.setItem('mc.view3d', on ? 'on' : 'off'); } catch { /* sin almacenamiento */ } };
   const [custom, setCustom] = useState(10);
   const nameOf = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? '';
 
   const run = async (a: Action) => {
-    if (busy) return; setBusy(true);
-    try { await sendAction(room.id, a); await reload(); } catch (e) { toast(msg(e), 'err'); beep('error', sound); } finally { setBusy(false); }
+    if (busy) return false; setBusy(true);
+    try { await sendAction(room.id, a); await reload(); return true; } catch (e) { toast(msg(e), 'err'); beep('error', sound); return false; } finally { setBusy(false); }
   };
   const ok = (a: Action) => !busy && !!me && can(state, a, uid, cfg);
 
@@ -93,13 +97,17 @@ export function Game({ room, players, state, online, connected, reload }: { room
         <button className="btn !px-3 !py-1.5" title="Copiar código" onClick={() => { navigator.clipboard?.writeText(room.code); toast('Código copiado', 'ok'); }}>Sala {room.code}</button>
         <span className="flex items-center gap-1.5 text-sm font-semibold"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: connected ? 'var(--ok)' : 'var(--brand)' }} />{connected ? 'En línea' : 'Reconectando…'}</span>
         <span className="flex-1" />
+        <button className="btn !px-3 !py-1.5" onClick={() => chooseView(!view3d)} aria-label={view3d ? 'Cambiar a vista 2D' : 'Cambiar a vista 3D'} title="Cambiar entre vista 2D y 3D">{view3d ? '2D' : '3D'}</button>
         <button className="btn !px-3 !py-1.5" onClick={() => setSound(!sound)} aria-label="Sonido">{sound ? '🔊' : '🔇'}</button>
         <button className="btn !px-3 !py-1.5" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} aria-label="Tema">{theme === 'dark' ? '☀️' : '🌙'}</button>
       </header>
 
       <div className="grid flex-1 items-start gap-3 p-3 lg:grid-cols-[minmax(0,1fr)_360px]">
         <section className="mx-auto flex w-full flex-col gap-3" style={{ maxWidth: 'min(100%, calc(100vh - 150px))' }}>
-          <Board state={state} cfg={cfg} onTile={setTile} center={center} />
+          {view3d
+            ? <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} uid={uid} onTile={setTile} onFallback={() => setView3d(false)}
+                caption={`${myTurn ? 'Tu turno' : `Turno de ${cp.name}`} · ${lastLog}`} />
+            : <Board state={state} cfg={cfg} onTile={setTile} center={center} />}
 
           <div className="panel flex flex-col gap-2 p-3" aria-live="polite">
             <div className="flex flex-wrap items-center gap-2">
@@ -215,7 +223,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
       </Modal>
 
       <TradeModal open={tradeOpen} onClose={() => setTradeOpen(false)} state={state} cfg={cfg} uid={uid} busy={busy}
-        onSend={async (o) => { await run({ type: 'propose', ...o }); setTradeOpen(false); }} />
+        onSend={async (o) => { if (await run({ type: 'propose', ...o })) setTradeOpen(false); }} />
 
       <Modal open={state.phase === 'over'} title="¡Fin de la partida!">
         <p className="mb-3">Ganador: <b>{nameOf(state.winner)}</b></p>
