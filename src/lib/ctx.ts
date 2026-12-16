@@ -6,7 +6,7 @@ export type View =
   | { name: 'menu' } | { name: 'online' } | { name: 'create' } | { name: 'join'; code?: string }
   | { name: 'room'; roomId: string } | { name: 'creator' } | { name: 'saved' } | { name: 'rules' }
   | { name: 'profile'; userId?: string } | { name: 'settings' } | { name: 'auth'; mode?: 'login' | 'register' | 'recover' | 'newpass' }
-  | { name: 'shop' } | { name: 'missions' } | { name: 'ranking' } | { name: 'social' } | { name: 'compete' };
+  | { name: 'shop' } | { name: 'missions' } | { name: 'ranking' } | { name: 'social' } | { name: 'compete' } | { name: 'admin' };
 
 export interface Draft { id?: string; name: string; config: Config }
 export interface Ctx {

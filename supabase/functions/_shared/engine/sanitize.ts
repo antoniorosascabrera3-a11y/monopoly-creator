@@ -1,5 +1,5 @@
 import type { Card, CardEffect, Config, Rules, Tile } from './types.ts';
-import { classicConfig } from './defaults.ts';
+import { classicConfig, extendedConfig } from './defaults.ts';
 import { TIMER_CONFIG } from './specials.ts';
 
 const EFFECTS: CardEffect[] = ['money', 'moveTo', 'moveBack', 'jailFree', 'goToJail', 'collectFromAll', 'payAll'];
@@ -14,8 +14,9 @@ const str = (v: unknown, max: number, def: string) => (typeof v === 'string' && 
 /** Valida y normaliza una configuración recibida del cliente. Nunca confía en ella. */
 // deno-lint-ignore no-explicit-any
 export function sanitizeConfig(raw: any): Config {
-  const base = classicConfig();
   const r = raw && typeof raw === 'object' ? raw : {};
+  const base = Array.isArray(r.board) && r.board.length === 48 ? extendedConfig() : classicConfig(); // 40 (clásico) o 48 (mapas ampliados)
+  const maxTile = base.board.length - 1;
 
   const board: Tile[] = base.board.map((t, i) => {
     const e = r.board?.[i];
@@ -66,7 +67,7 @@ export function sanitizeConfig(raw: any): Config {
       // deno-lint-ignore no-explicit-any
       .map((c: any, i: number): Card => ({
         id: `${deck}-${i}`, deck, text: str(c.text, 120, 'Carta'), effect: c.effect,
-        amount: num(c.amount, -100000, 100000, 0), to: num(c.to, 0, 39, 0),
+        amount: num(c.amount, -100000, 100000, 0), to: num(c.to, 0, maxTile, 0),
       }));
     cards.push(...(list.length ? list : base.cards.filter((c) => c.deck === deck)));
   }

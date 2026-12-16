@@ -3,6 +3,7 @@
 import { admin, Fail, must, rng, UUID } from './lib.ts';
 import { finalizeIfOver, progressOps } from './progress.ts';
 import { socialOps } from './social.ts';
+import { moderationOps, assertNotBanned, cleanText } from './moderation.ts';
 import { applyAction, applyTimeout, classicConfig, createGame, modeConfig, sanitizeConfig, PIECES, pieceToken, pieceOfToken, TIMER_CONFIG, type Action } from '../_shared/engine/index.ts';
 
 const cors = {
@@ -14,7 +15,8 @@ const cors = {
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b && typeof b === 'object' ? { ...(b as object), now: Date.now() } : b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
 const TOKENS = PIECES.map((p) => pieceToken(p.id)); // por defecto cada jugador recibe una pieza 3D libre
-const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2'];
+const MAX_PLAYERS = 8;
+const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#db2777', '#475569'];
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const ACTIONS = ['roll', 'buy', 'decline', 'bid', 'pass', 'build', 'sell', 'mortgage', 'unmortgage', 'payFine', 'useCard', 'payDebt', 'bankrupt', 'endTurn', 'resign', 'propose', 'useSpecial', 'counterTrade', 'acceptTrade', 'rejectTrade', 'cancelTrade'];
 
@@ -40,8 +42,12 @@ async function members(roomId: string) {
   return data ?? [];
 }
 
+const GUARDED = new Set(['create', 'join', 'setPlayer', 'start', 'action', 'addBot', 'rematch', 'queueJoin', 'chat', 'emote', 'invite', 'friendRequest', 'setName']);
+
 // deno-lint-ignore no-explicit-any
 async function handle(uid: string, b: any) {
+  if (GUARDED.has(b.op)) await assertNotBanned(uid); // cuentas suspendidas: no pueden crear/entrar a salas, jugar ni chatear
+  if (b.op === 'create' || b.op === 'join' || b.op === 'setPlayer') { await cleanText(b.name, 'nombre'); await cleanText(b.roomName, 'nombre de la sala'); }
   switch (b.op) {
     case 'create': {
       const name = cleanName(b.name);
@@ -61,11 +67,12 @@ async function handle(uid: string, b: any) {
       must(/^[A-Z0-9]{5}$/.test(c), 'El código debe tener 5 caracteres');
       const { data: room } = await admin.from('rooms').select('*').eq('code', c).maybeSingle();
       must(room, 'No existe una sala con ese código', 404);
+      must(!(await admin.from('room_kicks').select('user_id').eq('room_id', room!.id).eq('user_id', uid).maybeSingle()).data, 'Fuiste expulsado de esta sala', 403);
       const list = await members(room!.id);
       if (list.some((m) => m.user_id === uid)) return { roomId: room!.id, code: c }; // reconexión
       must(room!.status === 'lobby', 'La partida ya empezó');
       must(!room!.ranked, 'Las partidas clasificatorias solo se entran por la cola', 403);
-      must(list.length + (room!.bots?.length ?? 0) < 6, 'La sala está llena (máximo 6 jugadores)');
+      must(list.length + (room!.bots?.length ?? 0) < MAX_PLAYERS, `La sala está llena (máximo ${MAX_PLAYERS} jugadores)`);
       const name = cleanName(b.name);
       const token = TOKENS.find((t) => !list.some((m) => m.token === t)) ?? TOKENS[0];
       const color = COLORS.find((x) => !list.some((m) => m.color === x)) ?? COLORS[0];
@@ -116,7 +123,7 @@ async function handle(uid: string, b: any) {
     case 'addBot': {
       const room = await getRoom(b.roomId); must(room.host === uid, 'Solo el anfitrión', 403); must(room.status === 'lobby', 'La partida ya empezó'); must(!room.ranked, 'No hay bots en clasificatorias');
       const level = ['easy', 'normal', 'hard'].includes(b.level) ? b.level : 'normal';
-      const list = await members(room.id); const bots = [...(room.bots ?? [])]; must(list.length + bots.length < 6, 'La sala está llena');
+      const list = await members(room.id); const bots = [...(room.bots ?? [])]; must(list.length + bots.length < MAX_PLAYERS, 'La sala está llena');
       const n = bots.length + 1; const used = new Set([...list.map((m) => m.token), ...bots.map((x: { token: string }) => x.token)]);
       const usedC = new Set([...list.map((m) => m.color), ...bots.map((x: { color: string }) => x.color)]);
       bots.push({ id: `bot-${crypto.randomUUID().slice(0, 8)}`, name: `Bot ${n} (${level === 'easy' ? 'fácil' : level === 'hard' ? 'difícil' : 'normal'})`, token: TOKENS.find((t) => !used.has(t)) ?? TOKENS[0], color: COLORS.find((c) => !usedC.has(c)) ?? COLORS[0], level });
@@ -154,7 +161,7 @@ async function handle(uid: string, b: any) {
     }
     case 'tick': return await tick(uid, b.roomId);
     default: {
-      const r = (await progressOps(uid, b)) ?? (await socialOps(uid, b, { getRoom, members, code, TOKENS, COLORS }));
+      const r = (await moderationOps(uid, b, { getRoom, members, play })) ?? (await progressOps(uid, b)) ?? (await socialOps(uid, b, { getRoom, members, code, TOKENS, COLORS }));
       if (r === undefined) throw new Fail('Operación desconocida');
       return r;
     }

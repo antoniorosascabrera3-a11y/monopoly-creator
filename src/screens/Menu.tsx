@@ -1,7 +1,8 @@
 import { motion } from 'framer-motion';
-import { Swords, Trophy, Users, ShoppingBag, Target, Coins, Globe, KeyRound, Palette, FolderHeart, BookOpen, UserRound, Settings, Play, PlusCircle, Dices } from 'lucide-react';
+import { ShieldCheck, Swords, Trophy, Users, ShoppingBag, Target, Coins, Globe, KeyRound, Palette, FolderHeart, BookOpen, UserRound, Settings, Play, PlusCircle, Dices } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useApp, type View } from '../lib/ctx';
+import { roleDef, useRoles } from '../lib/roles';
 import { PlayerName, isAdmin, staffOf } from '../components/AdminName';
 import { Avatar, LevelBadge, RankEmblem, StreakFlame } from '../components/Rank';
 
@@ -28,7 +29,8 @@ const SECTIONS: { title: string; items: Item[] }[] = [
 ];
 
 export function Menu() {
-  const { go, name, me, guest } = useApp(); const pf = me?.profile;
+  const { go, name, me, guest } = useApp(); const pf = me?.profile; useRoles();
+  const rd = roleDef(pf?.display_role); const isStaff = !!rd && (rd.can_moderate || rd.can_manage);
   return (
     <div className="relative mx-auto w-full max-w-5xl overflow-hidden px-4 pb-16 pt-10">
       <div className="menu-glow pointer-events-none absolute inset-x-0 top-0 h-80" aria-hidden />
@@ -37,12 +39,13 @@ export function Menu() {
       ))}
       <div className="relative mx-auto mb-4 flex w-fit max-w-full items-center gap-2">
       {pf && <button onClick={() => go({ name: 'profile' })} className="panel relative flex w-fit max-w-full items-center gap-3 px-3 py-2" aria-label="Abrir mi perfil"><Avatar avatar={pf.avatar} frame={pf.frame} size={40} admin={isAdmin(staffOf(pf))} /><span className="text-left"><b className="block leading-tight"><PlayerName name={pf.username ?? name} staff={staffOf(pf)} />{guest ? ' (invitado)' : ''}</b><span className="flex items-center gap-1 text-xs"><LevelBadge xp={pf.xp} /></span></span><RankEmblem points={pf.rating} size={34} showLabel /><StreakFlame n={pf.streak} size={22} /><span className="money-pill"><Coins size={13} />{pf.coins}</span></button>}
+        {isStaff && <button className="panel flex h-12 items-center justify-center gap-1.5 px-3 text-sm font-bold" onClick={() => go({ name: 'admin' })} aria-label="Panel de staff"><ShieldCheck size={18} />Staff</button>}
         <button className="panel flex h-12 w-12 items-center justify-center" onClick={() => go({ name: 'settings' })} aria-label="Ajustes" title="Ajustes"><Settings size={22} /></button>
       </div>
       <motion.header initial={{ y: -24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 140, damping: 16 }} className="relative mb-8 text-center">
         <div className="mb-1 text-xs font-extrabold uppercase tracking-[0.35em]" style={{ color: 'var(--gold)' }}>{name ? `Bienvenido, ${name}` : 'Bienvenido'}</div>
         <h1 className="display gold-text text-5xl sm:text-7xl" style={{ filter: 'drop-shadow(0 6px 18px color-mix(in srgb, var(--gold) 35%, transparent))' }}>TOÑOPOLY</h1>
-        <p className="muted mx-auto mt-2 max-w-md text-sm sm:text-base">Arma tu propio Toñopoly y juégalo en línea con 2 a 6 jugadores.</p>
+        <p className="muted mx-auto mt-2 max-w-md text-sm sm:text-base">Arma tu propio Toñopoly y juégalo en línea con 2 a 8 jugadores.</p>
       </motion.header>
 
       <motion.div className="relative mb-8 flex justify-center" initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.15, type: 'spring', stiffness: 200, damping: 14 }}>

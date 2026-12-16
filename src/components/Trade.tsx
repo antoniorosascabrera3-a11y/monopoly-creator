@@ -1,14 +1,47 @@
 import { useState } from 'react';
+import { ArrowLeftRight, Check, Coins, Send } from 'lucide-react';
 import type { Config, GameState, Trade } from '@engine/index.ts';
 import { Modal, Num, TokenIcon } from './ui';
 
-export function TradeSummary({ t, state, cfg }: { t: Trade; state: GameState; cfg: Config }) {
-  const name = (id: string) => state.players.find((p) => p.id === id)?.name ?? '?';
-  const side = (money: number, tiles: number[]) => [money ? `$${money}` : '', ...tiles.map((i) => cfg.board[i].name)].filter(Boolean).join(', ') || 'nada';
+const valueOf = (cfg: Config, i: number) => cfg.board[i].price ?? 0;
+
+/** Mini escritura de propiedad: franja de color, nombre y precio. */
+function Deed({ i, cfg, state, on, onClick }: { i: number; cfg: Config; state: GameState; on?: boolean; onClick?: () => void }) {
+  const t = cfg.board[i]; const mort = state.props[i]?.mortgaged;
+  const body = (
+    <>
+      <span className="block h-2 w-full" style={{ background: t.color ?? (t.type === 'station' ? '#475569' : t.type === 'utility' ? '#d4a017' : 'var(--muted)') }} />
+      <span className="block px-1.5 py-1 text-left"><span className="block truncate text-[11px] font-bold leading-tight">{t.name}</span><span className="muted block text-[10px]">${valueOf(cfg, i)}{mort ? ' · hipotecada' : ''}</span></span>
+      {on && <span className="absolute right-1 top-3 flex h-4 w-4 items-center justify-center rounded-full text-white" style={{ background: 'var(--ok)' }}><Check size={11} strokeWidth={3} /></span>}
+    </>
+  );
+  const cls = 'relative overflow-hidden rounded-lg border-2 transition-transform';
+  const st = { borderColor: on ? 'var(--ok)' : 'var(--line)', background: on ? 'color-mix(in srgb, var(--ok) 12%, var(--panel))' : 'var(--panel)', opacity: mort ? 0.75 : 1 };
+  return onClick ? <button type="button" className={`${cls} hover:-translate-y-0.5`} style={st} onClick={onClick} aria-pressed={!!on}>{body}</button> : <div className={cls} style={st}>{body}</div>;
+}
+
+function SideCard({ title, who, money, tiles, state, cfg, tone }: { title: string; who: GameState['players'][number] | undefined; money: number; tiles: number[]; state: GameState; cfg: Config; tone: string }) {
   return (
-    <div className="space-y-2 text-sm">
-      <div><span className="muted">{name(t.from)} da:</span> <b>{side(t.giveMoney, t.give)}</b></div>
-      <div><span className="muted">{name(t.to)} da:</span> <b>{side(t.getMoney, t.get)}</b></div>
+    <div className="rounded-xl border-2 p-2.5" style={{ borderColor: `color-mix(in srgb, ${tone} 55%, var(--line))`, background: `color-mix(in srgb, ${tone} 7%, var(--panel))` }}>
+      <div className="mb-2 flex items-center gap-2">{who && <TokenIcon token={who.token} color={who.color} size={26} />}<div className="min-w-0"><div className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: tone }}>{title}</div><div className="truncate text-sm font-bold">{who?.name ?? '?'}</div></div>
+        <span className="money-pill ml-auto"><Coins size={12} />${money}</span></div>
+      {tiles.length ? <div className="grid grid-cols-2 gap-1.5">{tiles.map((i) => <Deed key={i} i={i} cfg={cfg} state={state} />)}</div> : <p className="muted py-1 text-center text-xs">{money ? 'Solo dinero' : 'Nada'}</p>}
+    </div>
+  );
+}
+
+/** Resumen visual de una oferta (la que te llega o la que enviaste). */
+export function TradeSummary({ t, state, cfg }: { t: Trade; state: GameState; cfg: Config }) {
+  const from = state.players.find((p) => p.id === t.from), to = state.players.find((p) => p.id === t.to);
+  const vGive = t.giveMoney + t.give.reduce((n, i) => n + valueOf(cfg, i), 0), vGet = t.getMoney + t.get.reduce((n, i) => n + valueOf(cfg, i), 0);
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-[1fr_auto_1fr] items-stretch gap-2">
+        <SideCard title="Ofrece" who={from} money={t.giveMoney} tiles={t.give} state={state} cfg={cfg} tone="#e11d48" />
+        <div className="flex items-center"><span className="flex h-8 w-8 items-center justify-center rounded-full" style={{ background: 'var(--gold)', color: '#2b1d00' }}><ArrowLeftRight size={16} /></span></div>
+        <SideCard title="A cambio de" who={to} money={t.getMoney} tiles={t.get} state={state} cfg={cfg} tone="#16a34a" />
+      </div>
+      <p className="muted text-center text-[11px]">Valor aproximado (precio de compra): {from?.name} da ${vGive} · {to?.name} da ${vGet}</p>
     </div>
   );
 }
@@ -24,32 +57,45 @@ export function TradeModal({ open, onClose, state, cfg, uid, onSend, busy, fixed
   const tradable = (owner: string) => Object.entries(state.props).filter(([, o]) => o.owner === owner).map(([k]) => +k).filter((i) => {
     const t = cfg.board[i]; return t.type !== 'property' || cfg.board.every((x, k) => x.type !== 'property' || x.color !== t.color || (state.props[k]?.houses ?? 0) === 0);
   });
+  const me = state.players.find((p) => p.id === uid); const them = state.players.find((p) => p.id === target);
   const mine = tradable(uid); const theirs = tradable(target);
   const toggle = (list: number[], set: (l: number[]) => void, i: number) => set(list.includes(i) ? list.filter((x) => x !== i) : [...list, i]);
-  const Pick = ({ ids, sel, onPick }: { ids: number[]; sel: number[]; onPick: (i: number) => void }) => (
-    <ul className="max-h-40 space-y-1 overflow-y-auto">
-      {ids.length === 0 && <li className="muted text-sm">Sin propiedades disponibles</li>}
-      {ids.map((i) => (
-        <li key={i}><label className="flex cursor-pointer items-center gap-2 text-sm"><input type="checkbox" checked={sel.includes(i)} onChange={() => onPick(i)} />
-          <span className="h-3.5 w-3.5 rounded-sm ring-1 ring-black/30" style={{ background: cfg.board[i].color ?? 'var(--muted)' }} />{cfg.board[i].name}{state.props[i].mortgaged ? ' (hipotecada)' : ''}</label></li>
-      ))}
-    </ul>
+  const vGive = giveMoney + give.reduce((n, i) => n + valueOf(cfg, i), 0), vGet = getMoney + get.reduce((n, i) => n + valueOf(cfg, i), 0);
+  const empty = !giveMoney && !getMoney && !give.length && !get.length;
+  const Money = ({ v, set, max, tone }: { v: number; set: (n: number) => void; max: number; tone: string }) => (
+    <div className="mb-2">
+      <div className="mb-1 flex items-center gap-2"><Coins size={14} style={{ color: tone }} /><Num value={v} onChange={set} max={max} className="!py-1" /><span className="muted whitespace-nowrap text-[11px]">de ${max}</span></div>
+      <input type="range" min={0} max={max} step={10} value={Math.min(v, max)} onChange={(e) => set(Number(e.target.value))} className="w-full" style={{ accentColor: tone }} aria-label="Cantidad de dinero" />
+      <div className="mt-1 flex gap-1">{[50, 100, 500].map((n) => <button key={n} type="button" className="chip !py-0 text-[11px]" disabled={v + n > max} onClick={() => set(Math.min(max, v + n))}>+{n}</button>)}<button type="button" className="chip !py-0 text-[11px]" onClick={() => set(0)}>Quitar</button></div>
+    </div>
   );
-  const them = state.players.find((p) => p.id === target);
+  const Col = ({ title, who, tone, ids, sel, onPick, money, setMoney, max }: { title: string; who?: GameState['players'][number]; tone: string; ids: number[]; sel: number[]; onPick: (i: number) => void; money: number; setMoney: (n: number) => void; max: number }) => (
+    <div className="rounded-xl border-2 p-2.5" style={{ borderColor: `color-mix(in srgb, ${tone} 55%, var(--line))`, background: `color-mix(in srgb, ${tone} 6%, var(--panel))` }}>
+      <div className="mb-2 flex items-center gap-2">{who && <TokenIcon token={who.token} color={who.color} size={24} />}<div className="min-w-0"><div className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: tone }}>{title}</div><div className="truncate text-sm font-bold">{who?.name}</div></div></div>
+      <Money v={money} set={setMoney} max={max} tone={tone} />
+      <div className="mb-1 text-[11px] font-bold uppercase tracking-wide opacity-70">Propiedades</div>
+      {ids.length === 0 ? <p className="muted rounded-lg border border-dashed p-2 text-center text-xs" style={{ borderColor: 'var(--line)' }}>Sin propiedades disponibles</p>
+        : <div className="grid max-h-44 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">{ids.map((i) => <Deed key={i} i={i} cfg={cfg} state={state} on={sel.includes(i)} onClick={() => onPick(i)} />)}</div>}
+    </div>
+  );
   return (
-    <Modal open={open} onClose={onClose} title={fixedTo ? 'Contraoferta' : 'Negociar'}>
+    <Modal open={open} onClose={onClose} title={fixedTo ? 'Contraoferta' : 'Negociar'} wide>
       <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <label className="lbl !mb-0" htmlFor="tto">Con</label>
-          <select id="tto" className="field" value={target} onChange={(e) => { setTo(e.target.value); setGet([]); }}>{others.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-          {them && <TokenIcon token={them.token} color={them.color} size={30} />}
+        {!fixedTo && others.length > 1 && (
+          <div><div className="lbl">¿Con quién?</div><div className="flex flex-wrap gap-1.5">{others.map((p) => (
+            <button key={p.id} type="button" className={`pick !w-auto !py-1.5 ${p.id === target ? 'pick-on' : ''}`} aria-pressed={p.id === target} onClick={() => { setTo(p.id); setGet([]); setGetMoney(0); }}><TokenIcon token={p.token} color={p.color} size={22} /><span className="text-sm font-bold">{p.name}</span></button>))}</div></div>
+        )}
+        <div className="grid gap-3 md:grid-cols-[1fr_auto_1fr]">
+          <Col title="Tú ofreces" who={me} tone="#e11d48" ids={mine} sel={give} onPick={(i) => toggle(give, setGive, i)} money={giveMoney} setMoney={setGiveMoney} max={me?.money ?? 0} />
+          <div className="flex items-center justify-center"><span className="flex h-9 w-9 items-center justify-center rounded-full" style={{ background: 'var(--gold)', color: '#2b1d00' }}><ArrowLeftRight size={18} /></span></div>
+          <Col title="Pides a cambio" who={them} tone="#16a34a" ids={theirs} sel={get} onPick={(i) => toggle(get, setGet, i)} money={getMoney} setMoney={setGetMoney} max={them?.money ?? 0} />
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div><div className="mb-1 font-semibold">Tú das</div><label className="lbl">Dinero</label><Num value={giveMoney} onChange={setGiveMoney} max={state.players.find((p) => p.id === uid)?.money ?? 0} /><div className="mt-2"><Pick ids={mine} sel={give} onPick={(i) => toggle(give, setGive, i)} /></div></div>
-          <div><div className="mb-1 font-semibold">Pides</div><label className="lbl">Dinero</label><Num value={getMoney} onChange={setGetMoney} max={them?.money ?? 0} /><div className="mt-2"><Pick ids={theirs} sel={get} onPick={(i) => toggle(get, setGet, i)} /></div></div>
+        <div className="rounded-xl p-2.5 text-center text-sm" style={{ background: 'color-mix(in srgb, var(--ink) 6%, transparent)' }}>
+          <b>Das:</b> ${giveMoney}{give.length ? ` + ${give.length} propiedad${give.length > 1 ? 'es' : ''}` : ''} <span className="mx-1 opacity-50">⇄</span> <b>Recibes:</b> ${getMoney}{get.length ? ` + ${get.length} propiedad${get.length > 1 ? 'es' : ''}` : ''}
+          <div className="muted text-[11px]">Valor aproximado: das ${vGive} · recibes ${vGet}</div>
         </div>
         <div className="flex gap-2"><button className="btn flex-1" onClick={onClose}>Cancelar</button>
-          <button className="btn btn-brand flex-1" disabled={busy || !target || (!giveMoney && !getMoney && !give.length && !get.length)} onClick={() => { onSend({ to: target, giveMoney, getMoney, give, get }); setGive([]); setGet([]); setGiveMoney(0); setGetMoney(0); }}>Enviar oferta</button></div>
+          <button className="btn btn-brand flex-1" disabled={busy || !target || empty} onClick={() => { onSend({ to: target, giveMoney, getMoney, give, get }); setGive([]); setGet([]); setGiveMoney(0); setGetMoney(0); }}><Send size={16} />Enviar oferta</button></div>
       </div>
     </Modal>
   );

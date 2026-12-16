@@ -4,13 +4,14 @@ import { SHOP } from '@engine/index.ts';
 import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { useRoom, type Room as RoomT, type RP } from '../lib/useRoom';
-import { PRESET_COLORS, loadTokens, type SavedToken } from '../lib/tokens';
+import { MAX_PLAYERS, PRESET_COLORS, loadTokens, type SavedToken } from '../lib/tokens';
 import { imageToToken } from '../lib/img';
 import { TokenIcon } from '../components/ui';
 import { PIECES, pieceAssignments, pieceName, pieceOfToken, pieceToken } from '@engine/index.ts';
 import { thumbUrl } from '../utils/vehicles3d';
 import { Game } from './Game';
 import { PlayerName, AdminJoinBanner, useStaff } from '../components/AdminName';
+import { ModMenu, useCanModerate } from '../components/ModMenu';
 import { ChatDock } from '../components/ChatDock';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
@@ -33,6 +34,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
   const link = `${location.origin}${location.pathname}?sala=${room.code}`;
   const r = room.config.rules;
   const staff = useStaff(players.map((p) => p.user_id));
+  const canMod = useCanModerate();
   const bots = (room.bots ?? []) as { id: string; name: string; token: string; color: string; level: string }[];
   const total = players.length + bots.length;
   const ownedColors = SHOP.filter((i) => i.type === 'tokenColor' && (prof?.inventory ?? []).includes(i.id)).map((i) => i.value!).filter((c) => !PRESET_COLORS.includes(c));
@@ -57,12 +59,13 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="panel p-4">
-          <h2 className="display mb-2 text-lg">Jugadores ({total}/6)</h2>
+          <h2 className="display mb-2 text-lg">Jugadores ({total}/{MAX_PLAYERS})</h2>
           <ul className="space-y-2">
             {players.map((p) => (
               <li key={p.user_id} className="flex items-center gap-2">
                 <TokenIcon token={p.token} color={p.color} size={34} />
                 <span className="min-w-0 flex-1"><span className="block truncate font-semibold"><PlayerName name={p.name} staff={staff(p.user_id)} />{p.user_id === uid && ' (tú)'}{p.user_id === room.host && ' · anfitrión'}</span><span className="muted block truncate text-xs">{pieceName(assigned.get(p.user_id)!)}{pieceOfToken(p.token) ? '' : ' (asignada)'}</span></span>
+                {canMod(staff(p.user_id), p.user_id) && <ModMenu roomId={room.id} userId={p.user_id} name={p.name} />}
                 <span title={online.has(p.user_id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: online.has(p.user_id) ? 'var(--ok)' : '#9ca3af' }} />
               </li>
             ))}
@@ -123,11 +126,18 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
 }
 type Room_ = RoomT;
 
+function Kicked() {
+  const { go, toast } = useApp();
+  useEffect(() => { toast('Ya no estás en esta sala (te expulsaron o la sala cambió).', 'err'); go({ name: 'menu' }); }, [go, toast]);
+  return <div className="p-8 text-center muted">Saliendo de la sala…</div>;
+}
+
 export function RoomScreen({ roomId }: { roomId: string }) {
   const { uid, go } = useApp();
   const { room, players, gs, online, connected, missing, reload } = useRoom(roomId, uid);
   if (missing) return <div className="p-8 text-center"><p className="mb-3">Esta sala ya no existe.</p><button className="btn" onClick={() => go({ name: 'menu' })}>Volver al menú</button></div>;
   if (!room) return <div className="p-8 text-center muted">Cargando sala…</div>;
+  if (room.status === 'lobby' && players.length > 0 && !players.some((p) => p.user_id === uid)) return <Kicked />;
   if (room.status === 'lobby' || !gs) {
     if (room.status !== 'lobby') return <div className="p-8 text-center muted">Cargando partida…</div>;
     return <Lobby room={room} players={players} online={online} reload={reload} />;

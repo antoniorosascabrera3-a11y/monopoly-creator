@@ -10,12 +10,14 @@ import { Creator } from './screens/Creator';
 import { Rules, Saved, Settings } from './screens/Misc';
 import { lazy, Suspense } from 'react';
 import { loadMe, type MeData } from './lib/me';
+import { loadRoles, useRoles } from './lib/roles';
 const Auth = lazy(() => import('./screens/Account').then((m) => ({ default: m.Auth })));
 const ProfileScreen = lazy(() => import('./screens/Account').then((m) => ({ default: m.ProfileScreen })));
 const Shop = lazy(() => import('./screens/Store').then((m) => ({ default: m.Shop })));
 const Missions = lazy(() => import('./screens/Progress').then((m) => ({ default: m.Missions })));
 const Ranking = lazy(() => import('./screens/Ranking').then((m) => ({ default: m.Ranking })));
 const Compete = lazy(() => import('./screens/Ranking').then((m) => ({ default: m.Compete })));
+const AdminPanel = lazy(() => import('./screens/Admin').then((m) => ({ default: m.AdminPanel })));
 const Social = lazy(() => import('./screens/Social').then((m) => ({ default: m.Social })));
 
 const ls = {
@@ -24,7 +26,9 @@ const ls = {
 };
 
 export default function App() {
+  useRoles();
   const [uid, setUid] = useState<string | null>(null);
+  useEffect(() => { if (uid) loadRoles(true); }, [uid]);
   const [err, setErr] = useState('');
   const [name, setNameS] = useState(() => ls.get('mc.name', ''));
   const [theme, setThemeS] = useState<'light' | 'dark'>(() => (ls.get('mc.theme', '') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) as 'light' | 'dark');
@@ -83,6 +87,7 @@ export default function App() {
         {view.name === 'ranking' && <Ranking />}
         {view.name === 'compete' && <Compete />}
         {view.name === 'social' && <Social />}
+        {view.name === 'admin' && <AdminPanel />}
       </Suspense>
       {view.name === 'settings' && <Settings />}
       <div className="pointer-events-none fixed inset-x-0 bottom-3 z-50 flex flex-col items-center gap-2 px-3" role="status" aria-live="polite">

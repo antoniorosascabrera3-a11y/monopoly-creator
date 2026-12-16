@@ -1,7 +1,9 @@
 import type { Action, Config, Fx, GameState, Player, PlayerInit, Stats, Tile, Trade } from './types.ts';
 import { EVENT_CONFIG, EVENT_PARAMS, type EventKind } from './events.ts';
 import { botStep, BOT_THINK_MS } from './bots.ts';
-import { JAIL } from './defaults.ts';
+/** Tamaño del tablero (40 en el clásico; 48 en los mapas ampliados) y casilla de la cárcel (una esquina). */
+const NB = (s: GameState) => s.size ?? 40;
+const JAILOF = (s: GameState) => NB(s) / 4;
 import { OFFENSIVE, SPECIALS, SPECIAL_CONFIG, SPECIAL_IDS, SPECIAL_LEVELS, TIMER_CONFIG, type SpecialId } from './specials.ts';
 
 type Rng = () => number;
@@ -24,7 +26,7 @@ export function createGame(init: PlayerInit[], cfg: Config, rng: Rng, now = 0): 
   const ids = (d: 'chance' | 'chest') => shuffle(cfg.cards.filter((c) => c.deck === d).map((c) => c.id));
   const s: GameState = {
     players, turn: 0, phase: 'roll', dice: null, doubles: 0, extra: false, props: {},
-    decks: { chance: ids('chance'), chest: ids('chest') }, debt: null, auction: null,
+    size: cfg.board.length, decks: { chance: ids('chance'), chest: ids('chest') }, debt: null, auction: null,
     log: [`Empieza la partida. Turno de ${players[0].name}.`], winner: null, turnCount: 0, seq: 0, trade: null,
     timer: null, move: null, fx: null, rollKind: null, round: 0, hist: [], elim: [], income: {}, event: null, destroyed: {},
   };
@@ -84,14 +86,14 @@ function charge(s: GameState, payerId: string, amount: number, creditor: string 
 }
 
 function sendToJail(s: GameState, p: Player) {
-  p.pos = JAIL; p.inJail = true; p.jailTurns = 0; s.extra = false; S(p).jail++;
+  p.pos = JAILOF(s); p.inJail = true; p.jailTurns = 0; s.extra = false; S(p).jail++;
   log(s, `${p.name} va a la cárcel.`);
 }
 
 function moveTo(s: GameState, cfg: Config, rng: Rng, dest: number, collect: boolean, depth = 0, dir: 1 | -1 = 1) {
   const p = cur(s);
   if (collect && dest < p.pos) { p.money += cfg.rules.goSalary; log(s, `${p.name} pasa por la Salida y cobra ${money(cfg.rules.goSalary)}.`); }
-  const steps = dir === 1 ? (dest - p.pos + 40) % 40 : (p.pos - dest + 40) % 40;
+  const steps = dir === 1 ? (dest - p.pos + NB(s)) % NB(s) : (p.pos - dest + NB(s)) % NB(s);
   if (steps > 0) s.move = { n: (s.move?.n ?? 0) + 1, pl: p.id, from: p.pos, to: dest, dir, steps };
   p.pos = dest;
   land(s, cfg, rng, depth);
@@ -150,8 +152,8 @@ function drawCard(s: GameState, cfg: Config, rng: Rng, kind: 'chance' | 'chest',
       if (charge(s, p.id, -a, null)) settle(s);
       return;
     }
-    case 'moveTo': return moveTo(s, cfg, rng, Math.min(39, Math.max(0, card.to ?? 0)), true, depth + 1);
-    case 'moveBack': return moveTo(s, cfg, rng, (((p.pos - (card.amount ?? 3)) % 40) + 40) % 40, false, depth + 1, -1);
+    case 'moveTo': return moveTo(s, cfg, rng, Math.min(NB(s) - 1, Math.max(0, card.to ?? 0)), true, depth + 1);
+    case 'moveBack': return moveTo(s, cfg, rng, (((p.pos - (card.amount ?? 3)) % NB(s)) + NB(s)) % NB(s), false, depth + 1, -1);
     case 'jailFree': p.jailCards++; return settle(s);
     case 'goToJail': sendToJail(s, p); return settle(s);
     case 'collectFromAll':
@@ -258,7 +260,7 @@ function checkTrade(s: GameState, cfg: Config, t: Trade) {
   const chk = (list: number[], owner: string) => {
     need(new Set(list).size === list.length, 'Propiedad repetida');
     for (const i of list) {
-      need(Number.isInteger(i) && i >= 0 && i < 40, 'Casilla inválida');
+      need(Number.isInteger(i) && i >= 0 && i < NB(s), 'Casilla inválida');
       need(s.props[i]?.owner === owner, 'Una propiedad ya no pertenece a quien la ofrece');
       const tl = cfg.board[i];
       if (tl.type === 'property') need(groupIds(cfg, tl.color).every((k) => (s.props[k]?.houses ?? 0) === 0), `Hay construcciones en el grupo de ${tl.name}: véndelas antes`);
@@ -303,7 +305,7 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
   const isTurn = cur(s).id === actor;
   const p = cur(s);
   const ownTile = (i: unknown) => {
-    need(Number.isInteger(i) && (i as number) >= 0 && (i as number) < 40, 'Casilla inválida');
+    need(Number.isInteger(i) && (i as number) >= 0 && (i as number) < NB(s), 'Casilla inválida');
     const o = s.props[i as number];
     need(o && o.owner === actor, 'Esa propiedad no es tuya');
     return { i: i as number, t: cfg.board[i as number], o };
@@ -317,21 +319,21 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
         const d = 1 + Math.floor(rng() * SPECIAL_CONFIG.antidado.sides);
         s.dice = [d, 0]; s.extra = false;
         log(s, `${p.name} usa Antidado: saca ${d} y retrocede ${d} casilla${d === 1 ? '' : 's'}.`);
-        moveTo(s, cfg, rng, (((p.pos - d) % 40) + 40) % 40, false, 0, -1);
+        moveTo(s, cfg, rng, (((p.pos - d) % NB(s)) + NB(s)) % NB(s), false, 0, -1);
         return done(s);
       }
       if (mod === 'precise') { // Dado de precisión: un solo dado con el valor elegido; avanza, sin dobles
         const d = Math.min(6, Math.max(1, p.rollValue ?? 1)); p.rollValue = undefined;
         s.dice = [d, 0]; s.extra = false;
         log(s, `${p.name} usa Dado de precisión: elige ${d} y avanza ${d} casilla${d === 1 ? '' : 's'}.`);
-        moveTo(s, cfg, rng, (p.pos + d) % 40, true);
+        moveTo(s, cfg, rng, (p.pos + d) % NB(s), true);
         return done(s);
       }
       const d1 = die(rng), d2 = die(rng), dbl = d1 === d2;
       s.dice = [d1, d2]; s.extra = false;
       const steps = mod === 'double' ? (d1 + d2) * SPECIAL_CONFIG.pasoDoble.multiplier : d1 + d2;
       log(s, mod === 'double' ? `${p.name} usa Paso Doble: saca ${d1} y ${d2} y avanza ${steps} casillas.` : `${p.name} saca ${d1} y ${d2}.`);
-      const dest = (p.pos + steps) % 40;
+      const dest = (p.pos + steps) % NB(s);
       if (p.inJail) {
         if (dbl) { p.inJail = false; p.jailTurns = 0; log(s, `${p.name} saca dobles y sale de la cárcel.`); return done(s, moveTo(s, cfg, rng, dest, true)); }
         p.jailTurns++;
@@ -506,7 +508,7 @@ function payOff(s: GameState, cfg: Config, rng: Rng, me: Player, d: NonNullable<
   s.debt = null; log(s, `${me.name} salda su deuda.`);
   if (d.rent && d.creditor) { rentStats(s, me.id, d.creditor, me.pos, d.amount); potBonus(s, d.creditor, d.amount); }
   if (d.turnStart) { s.phase = 'roll'; return; }
-  if (d.move !== undefined) moveTo(s, cfg, rng, (cur(s).pos + d.move) % 40, true); else settle(s);
+  if (d.move !== undefined) moveTo(s, cfg, rng, (cur(s).pos + d.move) % NB(s), true); else settle(s);
 }
 
 /* ───────── Cartas especiales ───────── */
@@ -586,13 +588,13 @@ function repairTarget(s: GameState, cfg: Config, me: Player, want?: number): num
   return null;
 }
 
-const circ = (a: number, b: number) => { const d = Math.abs(a - b) % 40; return Math.min(d, 40 - d); };
+const circ = (a: number, b: number, n: number) => { const d = Math.abs(a - b) % n; return Math.min(d, n - d); };
 /** Casilla con casas del jugador más cercana a su ficha (empate: la que está más adelante, luego la de menor número). */
 function nearestHouseTile(s: GameState, pid: string, pos: number): number | null {
   let best: number | null = null; let key: [number, number, number] = [99, 99, 99];
   for (const [k, o] of Object.entries(s.props)) {
     if (o.owner !== pid || o.houses <= 0) continue;
-    const i = +k; const cand: [number, number, number] = [circ(i, pos), (i - pos + 40) % 40, i];
+    const i = +k; const cand: [number, number, number] = [circ(i, pos, NB(s)), (i - pos + NB(s)) % NB(s), i];
     if (cand[0] < key[0] || (cand[0] === key[0] && (cand[1] < key[1] || (cand[1] === key[1] && cand[2] < key[2])))) { best = i; key = cand; }
   }
   return best;
@@ -623,8 +625,8 @@ function useSpecial(s: GameState, cfg: Config, rng: Rng, me: Player, a: Extract<
       let lost = 0;
       if (a.choice === 'rent') { t.doubleRent = true; log(s, `${me.name} escribe en la Death Note: ${t.name} pagará el doble en su próximo alquiler.`); }
       else if (a.choice === 'jail') {
-        const from = t.pos; t.pos = JAIL; t.inJail = true; t.jailTurns = 0;
-        s.move = { n: (s.move?.n ?? 0) + 1, pl: t.id, from, to: JAIL, dir: 1, steps: 99 }; // 99 = salto directo (no camina)
+        const from = t.pos; t.pos = JAILOF(s); t.inJail = true; t.jailTurns = 0;
+        s.move = { n: (s.move?.n ?? 0) + 1, pl: t.id, from, to: JAILOF(s), dir: 1, steps: 99 }; // 99 = salto directo (no camina)
         log(s, `${me.name} escribe en la Death Note: ${t.name} va directo a la cárcel.`);
       } else {
         lost = Math.floor((t.money * SPECIAL_CONFIG.deathNote.moneyLossPct) / 100); t.money -= lost;

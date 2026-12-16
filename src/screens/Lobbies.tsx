@@ -3,7 +3,7 @@ import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { PlayerName } from '../components/AdminName';
-import { classicConfig, sanitizeConfig, modeConfig, MODES, type Config, type Mode } from '@engine/index.ts';
+import { classicConfig, sanitizeConfig, modeConfig, themeConfig, MODES, THEMES, type Config, type Mode, type ThemeId } from '@engine/index.ts';
 import { Page, Num, Toggle } from '../components/ui';
 import { Globe, Lock, Users, RefreshCw, LogIn, Search, Play } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -21,7 +21,7 @@ export function Create() {
   const [roomName, setRoomName] = useState(''); const [mode, setMode] = useState<string>('classic');
   const [rollS, setRollS] = useState<number | null>(null); const [manS, setManS] = useState<number | null>(null);
   useEffect(() => { supabase.from('rule_configs').select('id,name,config').eq('owner', uid).order('created_at', { ascending: false }).then(({ data }) => setSaved((data ?? []) as never)); }, [uid]);
-  const base: Config = pick === 'classic' ? classicConfig() : pick === 'draft' && draft ? draft.config : sanitizeConfig(saved.find((s) => s.id === pick)?.config);
+  const base: Config = pick === 'classic' ? classicConfig() : pick in THEMES ? themeConfig(pick as ThemeId) : pick === 'draft' && draft ? draft.config : sanitizeConfig(saved.find((s) => s.id === pick)?.config);
   // Los tiempos se pueden ajustar al crear la sala (el servidor vuelve a validarlos).
   const mbase = mode === 'classic' ? base : modeConfig(mode as Mode, base);
   const chosen: Config = { ...mbase, rules: { ...mbase.rules, ...(rollS !== null ? { rollSeconds: rollS } : {}), ...(manS !== null ? { manageSeconds: manS } : {}) } };
@@ -40,11 +40,13 @@ export function Create() {
         <div>
           <label className="lbl" htmlFor="cfg">Configuración de la partida</label>
           <select id="cfg" className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="classic">Toñopoly clásico</option>
+            <option value="classic">Toñopoly clásico (40 casillas)</option>
+            {(Object.keys(THEMES) as ThemeId[]).map((id) => <option key={id} value={id}>Mapa: {THEMES[id].name}</option>)}
             {draft && <option value="draft">Borrador: {draft.name}</option>}
             {saved.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>
+        {pick in THEMES && <p className="muted -mt-2 text-xs">{THEMES[pick as ThemeId].desc} Mismas reglas y precios que el clásico, con más casillas para partidas de hasta 8.</p>}
         <div><label className="lbl" htmlFor="md">Modalidad</label><select id="md" className="field" value={mode} onChange={(e) => setMode(e.target.value)}>{(Object.keys(MODES) as (keyof typeof MODES)[]).filter((k) => k !== 'competitive' && k !== 'custom').map((k) => <option key={k} value={k}>{MODES[k].name}</option>)}</select><p className="muted mt-1 text-xs">{MODES[mode as keyof typeof MODES]?.text}{mode !== 'classic' ? ' Reemplaza las reglas correspondientes de la configuración elegida.' : ''}</p></div>
         <div><label className="lbl" htmlFor="rn">Nombre de la sala</label><input id="rn" className="field" maxLength={30} placeholder={`Sala de ${n || 'tu nombre'}`} value={roomName} onChange={(e) => setRoomName(e.target.value)} /></div>
         <div>

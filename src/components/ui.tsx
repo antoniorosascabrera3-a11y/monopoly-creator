@@ -18,12 +18,12 @@ export function TokenIcon({ token, color, size = 28, fs }: { token: string; colo
   );
 }
 
-export function Modal({ open, onClose, children, title }: { open: boolean; onClose?: () => void; children: ReactNode; title?: string }) {
+export function Modal({ open, onClose, children, title, wide = false }: { open: boolean; onClose?: () => void; children: ReactNode; title?: string; wide?: boolean }) {
   return (
     <AnimatePresence>
       {open && (
         <motion.div className="fixed inset-0 z-40 flex items-end justify-center bg-black/55 p-3 sm:items-center" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-          <motion.div role="dialog" aria-label={title} className="panel max-h-[90vh] w-full max-w-md overflow-y-auto p-4 shadow-2xl" initial={{ y: 40, scale: 0.97 }} animate={{ y: 0, scale: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: 'spring', stiffness: 320, damping: 28 }} onClick={(e) => e.stopPropagation()}>
+          <motion.div role="dialog" aria-label={title} className={`panel max-h-[90vh] w-full overflow-y-auto p-4 shadow-2xl ${wide ? 'max-w-2xl' : 'max-w-md'}`} initial={{ y: 40, scale: 0.97 }} animate={{ y: 0, scale: 1 }} exit={{ y: 40, opacity: 0 }} transition={{ type: 'spring', stiffness: 320, damping: 28 }} onClick={(e) => e.stopPropagation()}>
             {title && <h2 className="display mb-3 text-xl">{title}</h2>}
             {children}
           </motion.div>

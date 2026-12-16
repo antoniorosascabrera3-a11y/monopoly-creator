@@ -1,4 +1,5 @@
 // Perfil, progreso, misiones, tienda y cierre de partidas. Todo valida y escribe en el servidor.
+import { cleanText } from './moderation.ts';
 import { admin, Fail, must, isUuid } from './lib.ts';
 import {
   summarize, ratingChanges, RANK_CONFIG, XP_CONFIG, COIN_CONFIG, SEASON_CONFIG, rankOf, pickMissions, dayKey, weekKey, missionDelta,
@@ -57,7 +58,7 @@ export async function progressOps(uid: string, b: any): Promise<unknown | undefi
       const prof = await ensureProfile(uid);
       const n = typeof b.name === 'string' ? b.name.trim() : '';
       must(/^[A-Za-z0-9_]{3,16}$/.test(n), 'El nombre debe tener de 3 a 16 caracteres: letras, números o guion bajo');
-      must(!BAD.test(n), 'Ese nombre no está permitido');
+      must(!BAD.test(n), 'Ese nombre no está permitido'); await cleanText(n, 'nombre');
       if (prof.username === n) return { ok: true, username: n };
       if (prof.last_name_change) must(Date.now() - new Date(prof.last_name_change).getTime() > 24 * 3600 * 1000 || /^Jugador\d{4}$/.test(prof.username ?? ''), 'Solo puedes cambiar el nombre una vez al día');
       const { error } = await admin.from('profiles').update({ username: n, name: n, last_name_change: new Date().toISOString() }).eq('id', uid);

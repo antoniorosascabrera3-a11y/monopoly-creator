@@ -14,7 +14,7 @@ const RIVAL_PICK: Partial<Record<SpecialId, number>> = { deathNote: 1, bazooka: 
 function ChestArt({ open }: { open: boolean }) {
   return (
     <div className="relative" style={{ width: 200, height: 150, perspective: 600 }}>
-      <motion.div className="absolute inset-x-0 top-0" style={{ height: 70, transformOrigin: '50% 100%', transformStyle: 'preserve-3d' }} animate={{ rotateX: open ? -118 : 0 }} transition={{ type: 'spring', stiffness: 90, damping: 11 }}>
+      <motion.div className="absolute inset-x-0 top-0" style={{ height: 70, transformOrigin: '50% 100%', transformStyle: 'preserve-3d' }} animate={{ rotateX: open ? -118 : 0 }} transition={{ type: 'spring', stiffness: 240, damping: 16 }}>
         <svg viewBox="0 0 200 70" className="h-full w-full"><path d="M10 70 V30 Q10 6 100 6 Q190 6 190 30 V70 Z" fill="#8a4b16" stroke="#3b1d06" strokeWidth="4" /><path d="M10 40 H190" stroke="#e7b33b" strokeWidth="8" /><path d="M60 8 V70 M140 8 V70" stroke="#e7b33b" strokeWidth="7" /><rect x="86" y="44" width="28" height="26" rx="4" fill="#f6d36b" stroke="#3b1d06" strokeWidth="3" /></svg>
       </motion.div>
       <svg viewBox="0 0 200 80" className="absolute inset-x-0 bottom-0" style={{ height: 82 }}><rect x="10" y="4" width="180" height="72" rx="6" fill="#9a5520" stroke="#3b1d06" strokeWidth="4" /><path d="M10 28 H190" stroke="#e7b33b" strokeWidth="8" /><path d="M60 4 V76 M140 4 V76" stroke="#e7b33b" strokeWidth="7" />{[24, 100, 176].map((x) => <circle key={x} cx={x} cy="52" r="4" fill="#f6d36b" stroke="#3b1d06" strokeWidth="2" />)}</svg>
@@ -72,13 +72,13 @@ function ThemeFx({ id }: { id: SpecialId }) {
  * fondo oscuro → cofre (o mazo) → se abre con sonido → la carta emerge, gira y revela su ilustración, nombre y efecto
  * → se queda ~5 s (o hasta “Continuar”) y se desvanece, o vuela al inventario si es una carta guardable.
  */
-export function CardReveal({ fx, state, onClose, seconds = 5.5 }: { fx: Extract<Fx, { kind: 'draw' }> | null; state: GameState; onClose: () => void; seconds?: number }) {
+export function CardReveal({ fx, state, onClose, onRevealed, seconds = 4 }: { fx: Extract<Fx, { kind: 'draw' }> | null; state: GameState; onClose: () => void; onRevealed?: () => void; seconds?: number }) {
   const [stage, setStage] = useState(0); // 0 cofre cerrado · 1 abierto · 2 carta visible
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
     if (!fx) return; setStage(0); setLeaving(false);
-    const t1 = setTimeout(() => setStage(1), 900), t2 = setTimeout(() => setStage(2), 1900);
-    const t3 = setTimeout(() => setLeaving(true), (1.9 + seconds) * 1000), t4 = setTimeout(onClose, (1.9 + seconds) * 1000 + 700);
+    const t1 = setTimeout(() => setStage(1), 350), t2 = setTimeout(() => { setStage(2); onRevealed?.(); }, 850);
+    const t3 = setTimeout(() => setLeaving(true), (0.85 + seconds) * 1000), t4 = setTimeout(onClose, (0.85 + seconds) * 1000 + 700);
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape' || e.key === 'Enter') close(); };
     const close = () => { setLeaving(true); setTimeout(onClose, 600); };
     window.addEventListener('keydown', k); return () => { [t1, t2, t3, t4].forEach(clearTimeout); window.removeEventListener('keydown', k); };
@@ -97,7 +97,7 @@ export function CardReveal({ fx, state, onClose, seconds = 5.5 }: { fx: Extract<
             <div className="relative flex min-h-[330px] items-center justify-center">
               <AnimatePresence mode="wait">
                 {stage < 2 ? (
-                  <motion.div key="box" initial={{ y: 60, scale: 0.5, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: 20, scale: 0.8, opacity: 0 }} transition={{ type: 'spring', stiffness: 160, damping: 14 }}>
+                  <motion.div key="box" initial={{ y: 60, scale: 0.5, opacity: 0 }} animate={{ y: 0, scale: 1, opacity: 1 }} exit={{ y: 20, scale: 0.8, opacity: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 20 }}>
                     {deck === 'chest' ? <motion.div animate={stage === 0 ? { rotate: [0, -3, 3, -2, 0] } : {}} transition={{ duration: 0.6, delay: 0.3 }}><ChestArt open={stage >= 1} /></motion.div> : <DeckArt spin={stage >= 1} />}
                   </motion.div>
                 ) : (

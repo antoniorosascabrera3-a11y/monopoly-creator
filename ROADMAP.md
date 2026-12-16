@@ -49,3 +49,21 @@ Convención: ✅ hecho y probado · 🟡 hecho parcialmente · ⬜ pendiente. Na
 - El audio es síntesis Web Audio (sin archivos, sin licencias); la calidad subjetiva no se pudo escuchar en el entorno de desarrollo.
 - El vencimiento depende de que al menos un jugador conectado dispare `tick` (no hay cron en Edge Functions). Si todos se desconectan, la partida queda en pausa hasta que alguien vuelva.
 - Rangos, puntos, recompensas y temporadas son propuestas de diseño: requieren equilibrio con partidas reales.
+
+## Etapa: rangos de staff, moderación y filtro de groserías
+- [x] Rangos configurables (`staff_roles`): nombre, colores, icono, estilo, prioridad, permisos, marco y resplandor 3D.
+- [x] Panel de staff (Menú → Staff): rangos, jugadores, suspensiones, palabras prohibidas, registro.
+- [x] Expulsar de sala y suspender por tiempo (jerarquía por prioridad; moderadores máx. 7 días).
+- [x] Filtro de groserías en español (chat, nombres de jugador y de sala) + palabras extra desde el panel.
+- [x] Resplandor 3D por color de rango.
+- [x] Animaciones más rápidas, cartas sincronizadas con la acción, franja negra del modal de compra corregida.
+- [x] Menú de negociar rediseñado (escrituras, sliders de dinero, resumen de valor).
+
+## Etapa: salas de 8
+- [x] Máximo 8 jugadores (humanos + bots): servidor, lobby, explorador público (migración 20261219), 8 colores, fichas 3D en rejilla 3x3 y cárcel para 8.
+
+## Etapa: mapas ampliados de 48 casillas
+- [x] Motor con tablero de tamaño variable (40 o 48): cárcel en la esquina 1, índices y movimientos por tamaño.
+- [x] Dos mapas: Metro de la CDMX (grupos por línea) y Zonas de México; mismas reglas y precios, 4 grupos nuevos.
+- [x] Tablero dibujado más oscuro y mate, íconos grandes por casilla, fotos opcionales en public/tiles/.
+- [x] Selector de mapa al crear sala; tablero 2D adaptado.

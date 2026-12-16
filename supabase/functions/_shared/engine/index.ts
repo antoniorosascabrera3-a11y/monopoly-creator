@@ -8,3 +8,4 @@ export * from './events.ts';
 export * from './modes.ts';
 export * from './bots.ts';
 export * from './progression.ts';
+export * from './themes.ts';

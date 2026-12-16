@@ -2,6 +2,7 @@
 import { admin, Fail, must, isUuid, rng } from './lib.ts';
 import { createGame, modeConfig, sanitizeConfig, classicConfig, FREE_ITEMS, shopItem, RANK_CONFIG } from '../_shared/engine/index.ts';
 import { ensureProfile } from './progress.ts';
+import { cleanText } from './moderation.ts';
 
 export const MM_CONFIG = { size: 4, baseWindow: 150, growPerSec: 6, minWaitFor3: 60, minWaitFor2: 120, staleSec: 20, maxPairPerDay: 3, chatPerTenSec: 5, emoteCooldownMs: 3000 };
 type Helpers = { getRoom: (id: unknown) => Promise<any>; members: (id: string) => Promise<any[]>; code: () => string; TOKENS: string[]; COLORS: string[] }; // deno-lint-ignore-line no-explicit-any
@@ -43,7 +44,7 @@ export async function socialOps(uid: string, b: any, h: Helpers): Promise<unknow
     case 'inviteDismiss': { await admin.from('invites').delete().eq('id', b.id).eq('to_user', uid); return { ok: true }; }
     case 'chat': {
       must(isUuid(b.roomId), 'Sala inválida'); const room = await h.getRoom(b.roomId); const me = (await h.members(room.id)).find((m) => m.user_id === uid); must(me, 'No estás en la sala', 403);
-      const body = String(b.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 200); must(body, 'Escribe un mensaje');
+      const body = String(b.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 200); must(body, 'Escribe un mensaje'); await cleanText(body, 'mensaje');
       const { count } = await admin.from('room_messages').select('*', { count: 'exact', head: true }).eq('room_id', room.id).eq('user_id', uid).eq('kind', 'chat').gt('created_at', new Date(Date.now() - 10000).toISOString());
       must((count ?? 0) < MM_CONFIG.chatPerTenSec, 'Estás escribiendo demasiado rápido', 429);
       await admin.from('room_messages').insert({ room_id: room.id, user_id: uid, name: me.name, kind: 'chat', body }); return { ok: true };

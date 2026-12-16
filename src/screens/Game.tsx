@@ -5,7 +5,9 @@ import { can, EVENT_CONFIG, netWorth, pieceAssignments, pieceName, type Action, 
 import { useApp } from '../lib/ctx';
 import { api, sendAction } from '../lib/api';
 import { beep, sfx, tileSound, tokenSound, moneySfx, setAmbient, tileKindOf, type SfxName } from '../lib/sfx';
-import { PlayerName, AdminJoinBanner, useStaff } from '../components/AdminName';
+import { PlayerName, AdminJoinBanner, useStaff, staffColor } from '../components/AdminName';
+import { ModMenu, useCanModerate } from '../components/ModMenu';
+import { roleDef } from '../lib/roles';
 import { ChatDock } from '../components/ChatDock';
 import { Results } from '../components/Results';
 import { anchorOf, CountUp, DiceResult, MoneyFloats, type Float } from '../components/Feedback';
@@ -30,6 +32,8 @@ const store = {
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 
 /** Efectos de cartas activos de un jugador (públicos). */
+/** Tiempos de animación (ms): lo que tardan dados + salida de la ficha, y cada salto. Los efectos de dinero y sonido se sincronizan con ellos. */
+const ROLL_MS = 1050, HOP = 125;
 function Badges({ p }: { p: GameState['players'][number] }) {
   const idle = (p.idle ?? 0) > 0 && !p.bankrupt && !p.bot;
   if (!(p.potLeft > 0 || p.rollMod || p.doubleRent || p.bot || p.replaced || p.frozen || p.audit || p.investLeft || p.mirror || p.loan || idle)) return null;
@@ -65,7 +69,7 @@ function TileInfo({ i, state, cfg }: { i: number; state: GameState; cfg: Config 
   }
   return (
     <div>
-      <div className="mb-3 rounded-lg border-2 p-3 text-center" style={{ borderColor: 'var(--ink)' }}>
+      <div className="mb-3 overflow-hidden rounded-lg border-2 p-3 text-center" style={{ borderColor: t.color ?? 'var(--ink)' }}>
         {t.color && <div className="-mx-3 -mt-3 mb-2 h-6 rounded-t-md" style={{ background: t.color }} />}
         <div className="display text-lg">{t.name}</div>
       </div>
@@ -104,6 +108,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [forced, setForced] = useState<string | null>(null);
   const staff = useStaff(state.players.map((p) => p.id));
+  const canMod = useCanModerate();
   const nameOf = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? '';
 
   const run = async (a: Action) => {
@@ -124,6 +129,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [floats, setFloats] = useState<Float[]>([]);
   const [shake, setShake] = useState<Record<string, number>>({});
   const [counterOpen, setCounterOpen] = useState(false);
+  const heldFx = useRef<(() => void) | null>(null);
   const [eventFx, setEventFx] = useState<string | null>(null);
   const colors = useMemo(() => [...new Set(cfg.board.flatMap((t) => (t.type === 'property' && t.color ? [t.color] : [])))], [cfg]);
   const colorIdx = (c?: string) => Math.max(0, colors.indexOf(c ?? ''));
@@ -132,7 +138,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
     const lastFx = seen.current.fx; seen.current = { seq: state.seq, fx: state.fx?.id ?? lastFx, state };
     const rolled = !!state.dice && keyOf(state) !== keyOf(prevS);
     if (rolled) sfx('dice', sound);
-    const later = (n: SfxName, ms = rolled ? 1300 : 0, opt?: { i?: number }) => setTimeout(() => sfx(n, sound, opt), ms);
+    const later = (n: SfxName, ms = rolled ? ROLL_MS : 0, opt?: { i?: number }) => setTimeout(() => sfx(n, sound, opt), ms);
     // ── dinero: números flotantes (todos los jugadores) + sonido según el monto (el mío). Una vez por `seq`: sin duplicados por Realtime/polling.
     const newFloats: Float[] = []; const shk: Record<string, number> = {};
     const assetsOf = (g: GameState, id: string) => Object.values(g.props).filter((o) => o.owner === id).reduce((n, o) => n + 1 + o.houses + (o.mortgaged ? 100 : 0), 0);
@@ -140,32 +146,37 @@ export function Game({ room, players, state, online, connected, reload }: { room
       const p0 = prevS.players.find((x) => x.id === p1.id); if (!p0 || p0.money === p1.money) continue;
       const d = p1.money - p0.money; const a = anchorOf(p1.id);
       newFloats.push({ key: `${state.seq}-${p1.id}`, pid: p1.id, delta: d, x: a.x, y: a.y }); if (d < 0) shk[p1.id] = state.seq;
-      if (p1.id === uid) { const bought = assetsOf(state, uid) !== assetsOf(prevS, uid); if (!(d < 0 && bought)) later(d > 0 ? 'cash' : 'loss', rolled ? 1300 : 0, { i: Math.min(1, Math.max(0, (Math.log10(Math.max(10, Math.abs(d))) - 1.3) / 2.2)) }); }
+      if (p1.id === uid) { const bought = assetsOf(state, uid) !== assetsOf(prevS, uid); if (!(d < 0 && bought)) later(d > 0 ? 'cash' : 'loss', rolled ? ROLL_MS : 0, { i: Math.min(1, Math.max(0, (Math.log10(Math.max(10, Math.abs(d))) - 1.3) / 2.2)) }); }
     }
-    if (newFloats.length) { setFloats((f) => [...f, ...newFloats]); const keys = newFloats.map((f) => f.key); setTimeout(() => setFloats((f) => f.filter((x) => !keys.includes(x.key))), 1700); }
+    if (newFloats.length) {
+      const show = () => { setFloats((f) => [...f, ...newFloats]); const keys = newFloats.map((f) => f.key); setTimeout(() => setFloats((f) => f.filter((x) => !keys.includes(x.key))), 1700); };
+      const landMs = rolled ? ROLL_MS + (view3d ? Math.min(1500, (state.move?.steps ?? 0) * HOP) : 0) : 0;
+      if (state.fx?.kind === 'draw' && state.fx.id > lastFx) { heldFx.current = show; setTimeout(() => { if (heldFx.current === show) { heldFx.current = null; show(); } }, landMs + 7000); } // el dinero de la carta se muestra cuando la carta se revela
+      else if (landMs) setTimeout(show, landMs); else show();
+    }
     if (Object.keys(shk).length) { setShake((v) => ({ ...v, ...shk })); setTimeout(() => setShake((v) => { const n = { ...v }; for (const k of Object.keys(shk)) if (n[k] === shk[k]) delete n[k]; return n; }), 600); }
     // ── construcciones, compras, cárcel, bancarrota, dobles, salida, tratos, subasta, final
     for (const [k, o] of Object.entries(state.props)) {
       const o0 = prevS.props[+k];
       if (o.houses > (o0?.houses ?? 0)) later(o.houses === 5 ? 'hotel' : 'build', 500);
-      else if (!o0 && o.owner) later('buy', rolled ? 1300 : 0);
+      else if (!o0 && o.owner) later('buy', rolled ? ROLL_MS : 0);
     }
     for (const p of state.players) {
       const o = prevS.players.find((x) => x.id === p.id); if (!o) continue;
       if (o.inJail !== p.inJail) later(p.inJail ? 'jailIn' : 'jailOut');
       if (!o.bankrupt && p.bankrupt) later('bankrupt', 300);
-      if (state.move && state.move.n !== (prevS.move?.n ?? 0) && state.move.pl === p.id && state.move.dir === 1 && p.pos < o.pos && !p.inJail) later('passGo', 1300 + Math.min(1800, state.move.steps * 120));
+      if (state.move && state.move.n !== (prevS.move?.n ?? 0) && state.move.pl === p.id && state.move.dir === 1 && p.pos < o.pos && !p.inJail) later('passGo', ROLL_MS + Math.min(1500, state.move.steps * HOP));
     }
-    if (rolled && state.dice && state.dice[0] === state.dice[1] && state.dice[1] !== 0) later('doubles', 1500);
+    if (rolled && state.dice && state.dice[0] === state.dice[1] && state.dice[1] !== 0) later('doubles', ROLL_MS + 200);
     if (prevS.trade && !state.trade) later(state.players.some((p) => (p.st?.trades ?? 0) > (prevS.players.find((x) => x.id === p.id)?.st?.trades ?? 0)) ? 'tradeOk' : 'tradeNo', 0);
     if (!prevS.auction && state.auction) later('gavel', 300); if (prevS.auction && !state.auction) { later('gavel', 100); later('gavel', 400); }
     if (prevS.phase !== 'over' && state.phase === 'over') later('win', 1500);
     // ── sonido de la ficha (según su modelo 3D) y de la casilla de destino, al aterrizar
     const mv = state.move;
     if (mv && mv.n !== (prevS.move?.n ?? 0)) {
-      const mover = state.players.find((p) => p.id === mv.pl); const delay = mv.steps >= 99 ? 200 : Math.min(9000, (rolled ? 1100 : 300) + mv.steps * 330);
+      const mover = state.players.find((p) => p.id === mv.pl); const delay = mv.steps >= 99 ? 200 : Math.min(6000, (rolled ? ROLL_MS - 100 : 150) + mv.steps * HOP);
       const piece = mover ? pieceAssignments(state.players).get(mover.id) : undefined;
-      if (piece && mv.steps < 99) setTimeout(() => tokenSound(piece, mv.steps, sound), rolled ? 1100 : 100);
+      if (piece && mv.steps < 99) setTimeout(() => tokenSound(piece, mv.steps, sound), rolled ? ROLL_MS - 150 : 100);
       if (mover && !mover.inJail) {
         const t = cfg.board[mover.pos]; const lv = state.props[mover.pos]?.houses ?? 0;
         if (t.type !== 'chest' && t.type !== 'chance') setTimeout(() => tileSound(tileKindOf(t, colorIdx), mover.pos, lv, sound), delay);
@@ -174,7 +185,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
     if (prevS.turn !== state.turn && state.players[state.turn].id === uid && state.phase !== 'over') { toast('¡Es tu turno!', 'ok'); later('turn', 400); }
     const fx = state.fx;
     if (fx && fx.id > lastFx) {
-      if (fx.kind === 'draw') setPendingReveal(fx);
+      if (fx.kind === 'draw') { if (view3d || !rolled) setPendingReveal(fx); else setTimeout(() => setPendingReveal(fx), ROLL_MS); }
       else if (fx.kind === 'event') { setEventFx(EVENT_CONFIG[fx.event].name + ': ' + EVENT_CONFIG[fx.event].text); later('event', 200); setTimeout(() => setEventFx(null), 5000); }
       else { setActivation(fx); sfx(fx.special, sound); }
     }
@@ -186,7 +197,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const buyReady = !view3d || settledKey === rollKey || forced === rollKey;
   useEffect(() => {
     if (!(view3d && state.phase === 'buy' && myTurn && !buyReady)) return;
-    const t = setTimeout(() => setForced(rollKey), 9000); return () => clearTimeout(t);
+    const t = setTimeout(() => setForced(rollKey), 4000); return () => clearTimeout(t);
   }, [view3d, state.phase, myTurn, buyReady, rollKey]);
 
   // La carta se revela cuando la ficha ya aterrizó (o a los 9 s como máximo).
@@ -194,11 +205,11 @@ export function Game({ room, players, state, online, connected, reload }: { room
     if (!pendingReveal) return;
     const show = () => {
       const r = pendingReveal; setReveal(r); setPendingReveal(null);
-      if (r.deck === 'chance') sfx('shuffle', sound); else setTimeout(() => sfx('chest', sound), 900);
-      setTimeout(() => { sfx('reveal', sound); if (r.special) setTimeout(() => sfx(r.special!, sound), 200); }, 1900);
+      if (r.deck === 'chance') sfx('shuffle', sound); else setTimeout(() => sfx('chest', sound), 350);
+      setTimeout(() => { sfx('reveal', sound); if (r.special) setTimeout(() => sfx(r.special!, sound), 150); }, 850);
     };
     if (!view3d || settledKey === rollKey) { show(); return; }
-    const t = setTimeout(show, 9000); return () => clearTimeout(t);
+    const t = setTimeout(show, 4000); return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingReveal, settledKey, rollKey, view3d]);
 
@@ -322,7 +333,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
   const hud3d = (
     <div className="fixed inset-0 overflow-hidden" style={{ background: 'var(--board)' }}>
-      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} quality={quality} admins={state.players.filter((p) => staff(p.id).role === 'admin').map((p) => p.id)} viewCmd={viewCmd} focusCmd={focusCmd}
+      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} quality={quality} glows={state.players.flatMap((p) => { const d = roleDef(staff(p.id).role); return d?.glow ? [`${p.id}|${staffColor(staff(p.id).color, d)}`] : []; })} viewCmd={viewCmd} focusCmd={focusCmd}
         onTile={setTile} onSettled={setSettledKey} onFallback={() => setView3d(false)} />
 
       {/* Arriba: jugadores y controles discretos */}
@@ -446,6 +457,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                     <div className="muted text-xs">{pieceOf(p.id)} · {Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades{p.inJail ? ' · en la cárcel' : ''}{p.jailCards ? ` · ${p.jailCards} carta(s)` : ''}{p.bankrupt ? ' · eliminado' : ''}</div>
                   </div>
                   <span className="font-bold">$<CountUp value={p.money} /></span>
+                  {!p.bot && canMod(staff(p.id), p.id) && <ModMenu roomId={room.id} userId={p.id} name={p.name} />}
                 </li>
               ))}
             </ul>
@@ -487,7 +499,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
         </>}
       </Modal>
 
-      <Modal open={!!state.trade && state.trade.to === uid} title="Te proponen un trato">
+      <Modal open={!!state.trade && state.trade.to === uid} title="Te proponen un trato" wide>
         {state.trade && <>
           <TradeSummary t={state.trade} state={state} cfg={cfg} />
           <div className="mt-3 flex gap-2"><Btn a={{ type: 'rejectTrade' }} label="Rechazar" cls="flex-1" /><button className="btn flex-1" onClick={() => setCounterOpen(true)}>Contraoferta</button><Btn a={{ type: 'acceptTrade' }} label="Aceptar" cls="btn-gold flex-1" /></div>
@@ -513,7 +525,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
       <MoneyFloats floats={floats} />
       {eventFx && <div className="hud-bar pointer-events-none fixed inset-x-0 top-24 z-[45] mx-auto w-fit max-w-[90vw] px-4 py-2 text-center text-sm font-bold shadow-lg" role="status">{eventFx}</div>}
       <MyCards open={cardsOpen} onClose={() => setCardsOpen(false)} state={state} cfg={cfg} uid={uid} busy={busy} onUse={run} />
-      <CardReveal fx={reveal} state={state} onClose={() => setReveal(null)} />
+      <CardReveal fx={reveal} state={state} onClose={() => setReveal(null)} onRevealed={() => { const f = heldFx.current; heldFx.current = null; f?.(); }} />
       <ActivationFx fx={activation} state={state} />
       <span className="sr-only">{players.length}</span>
     </div>

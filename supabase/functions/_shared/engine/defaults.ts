@@ -53,6 +53,25 @@ export function classicBoard(): Tile[] {
   ];
 }
 
+const rentFor = (p: number) => [0.08, 0.4, 1.1, 3.2, 4.6, 5.8].map((k) => Math.max(1, Math.round((p * k) / 5) * 5 || Math.round(p * k)));
+const houseFor = (p: number) => (p <= 120 ? 50 : p <= 200 ? 100 : p <= 280 ? 150 : 200);
+const X = (name: string, color: string, price: number): Tile => P(name, color, price, rentFor(price), houseFor(price));
+const NEW = { purple: '#7b3fbf', teal: '#00a99d', lime: '#a4c639', rose: '#ff6f61' };
+
+/** Tablero ampliado de 48 casillas (11 por lado): el clásico + 4 grupos nuevos de 2 propiedades. La cárcel está en la 12. */
+export function extendedBoard(): Tile[] {
+  const c = classicBoard();
+  return [
+    ...c.slice(0, 10), X('Ampliación Violeta 1', NEW.purple, 130), X('Ampliación Violeta 2', NEW.purple, 130),
+    { ...c[10] },
+    ...c.slice(11, 20), X('Ampliación Turquesa 1', NEW.teal, 210), X('Ampliación Turquesa 2', NEW.teal, 210),
+    { ...c[20] },
+    ...c.slice(21, 30), X('Ampliación Lima 1', NEW.lime, 290), X('Ampliación Lima 2', NEW.lime, 290),
+    { ...c[30] },
+    ...c.slice(31, 36), X('Ampliación Coral 1', NEW.rose, 330), X('Ampliación Coral 2', NEW.rose, 330), ...c.slice(36, 40),
+  ];
+}
+
 type C = [string, CardEffect, number?, number?];
 const CHANCE: C[] = [
   ['Avanza hasta la Salida y cobra', 'moveTo', undefined, 0],
@@ -91,4 +110,9 @@ export const classicRules = () => ({
   specialLevel: 'normal' as const, events: false, eventEvery: 5, targetWealth: 0, survival: false, botReplace: false, mode: 'classic',
 });
 
+/** Cartas del clásico con los destinos reubicados al tablero de 48 casillas. */
+/** Índice del tablero clásico (40) → índice equivalente en el ampliado (48). */
+export const upTile = (i: number) => (i < 10 ? i : i <= 19 ? i + 2 : i <= 29 ? i + 4 : i <= 35 ? i + 6 : i + 8);
+export const extendedCards = (): Card[] => classicCards().map((c) => (c.effect === 'moveTo' && c.to !== undefined ? { ...c, to: upTile(c.to) } : c));
+export const extendedConfig = (): Config => ({ board: extendedBoard(), cards: extendedCards(), rules: classicRules() });
 export const classicConfig = (): Config => ({ board: classicBoard(), cards: classicCards(), rules: classicRules() });

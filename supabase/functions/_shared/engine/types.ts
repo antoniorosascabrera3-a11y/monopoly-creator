@@ -69,6 +69,8 @@ export type Fx =
   | { id: number; kind: 'use'; player: string; special: SpecialId; targets: string[]; choice?: 'rent' | 'jail' | 'money'; tiles?: number[]; lost?: number; reflected?: boolean }
   | { id: number; kind: 'event'; event: EventKind };
 export interface GameState {
+  /** Número de casillas (40 si no existe). */
+  size?: number;
   players: Player[]; turn: number; phase: Phase; dice: [number, number] | null;
   doubles: number; extra: boolean; props: Record<number, Owned>;
   decks: { chance: string[]; chest: string[] };

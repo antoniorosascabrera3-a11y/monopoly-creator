@@ -5,7 +5,8 @@ import { classicBoard, type Config, type GameState, type Tile } from '@engine/in
 import { clone as cloneDeep } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { loadModel, measure, normalize, unloadModel, type NormSpec } from './gltfLoader';
 import { STUDIO_ID, disposeTree, prepareRoom, roomById, type PreparedRoom } from './rooms3d';
-import { BOARD_SHIFT, BOARD_TOP_Y, CORNER, HALF, TILE, houseSlot, slotFor, tileAt, tileCenter, tileFrame, yawOf } from './board3dLayout';
+import { BOARD_SHIFT, BOARD_TOP_Y, CORNER, HALF, HALF_CLASSIC, SIDE, TILE, houseSlot, setBoardSide, slotFor, tileAt, tileCenter, tileFrame, yawOf } from './board3dLayout';
+import { photoFor, tileArt } from './tileArt';
 import { VEHICLE_LENGTH, pieceAssignments, vehicleById } from './vehicles3d';
 
 export type ViewPreset = 'angular' | 'cenital';
@@ -27,7 +28,7 @@ const PRESETS: Record<ViewPreset, { dist: number; polar: number; azimuth: number
 const LOAD_TIMEOUT = 30000;
 const FOLLOW = { dist: 1100, polar: THREE.MathUtils.degToRad(52) };
 const STUDIO_LIGHT = { env: 0.55, hemi: 0.55, sun: 1.15 };
-const HOP_MS = 170;
+const HOP_MS = 115;
 const DICE_SIZE = 46;
 const DICE_REST: [number, number][] = [[-70, 70], [55, 20]];
 /** Cara del dado que mira hacia cada eje del modelo dice.glb (comprobado contra la textura): 1=+Z 2=+X 3=−Y 4=+Y 5=−X 6=−Z */
@@ -50,7 +51,7 @@ interface Token {
   path: Waypoint[]; seg: { from: THREE.Vector3; t0: number; wp: Waypoint } | null;
   placed: boolean; lastTile: number; finalYaw: number; fallback: THREE.Object3D | null;
   /** Resplandor rojo de administrador (solo visual). */
-  glow?: { disc: THREE.Mesh; aura: THREE.Sprite; ring: THREE.Mesh };
+  glow?: { disc: THREE.Mesh; aura: THREE.Sprite; ring: THREE.Mesh }; glowColor?: string;
 }
 interface Die { group: THREE.Group; holder: THREE.Group; shadow: THREE.Mesh; anim: DieAnim | null; rest: THREE.Vector3; q: THREE.Quaternion; fallback: THREE.Object3D | null }
 interface DieAnim { t0: number; dur: number; from: THREE.Vector3; to: THREE.Vector3; qFinal: THREE.Quaternion; axis: THREE.Vector3; spin: number }
@@ -96,7 +97,7 @@ export class GameScene {
   private state: GameState | null = null;
   private cfg: Config | null = null;
   private tokens = new Map<string, Token>();
-  private admins = new Set<string>();
+  private glows = new Map<string, string>();
   private glowTex: THREE.CanvasTexture | null = null;
   private dice: Die[] = [];
   private lastRollKey: string | null = null;
@@ -220,7 +221,7 @@ export class GameScene {
 
   setView(p: ViewPreset, animate = true) {
     this.overview = p; this.autoView = true; this.manual = false; this.followTk = null; this.followHold = false; this.returnAt = 0;
-    const to = { ...PRESETS[p], dist: this.fitDist(PRESETS[p].dist) };
+    const to = { ...PRESETS[p], dist: this.fitDist(PRESETS[p].dist * (HALF / HALF_CLASSIC)) };
     const from = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(this.controls.target));
     this.camAnim = { t0: performance.now(), dur: animate ? 650 : 0, from, to: new THREE.Spherical(to.dist, to.polar, to.azimuth), target0: this.controls.target.clone() };
     this.requestRender();
@@ -230,7 +231,7 @@ export class GameScene {
   /** Aleja la cámara lo necesario para que el ancho del tablero quepa en pantallas verticales (celulares). */
   private fitDist(d: number) {
     const a = Math.max(0.3, Math.min(this.camera.aspect || 1, 10));
-    const needW = (1500 * 1.12) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * a);
+    const needW = (2 * HALF * 1.12) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * a);
     return Math.max(d, needW);
   }
   setDark(dark: boolean) {
@@ -286,20 +287,21 @@ export class GameScene {
   /* ───────── Cámara que sigue la ficha ───────── */
 
   /** Jugadores con rol de administrador: su ficha lleva un resplandor rojo pulsante. */
-  setAdmins(ids: string[]) { this.admins = new Set(ids); this.applyGlows(); this.requestRender(); }
+  setGlows(m: Record<string, string>) { this.glows = new Map(Object.entries(m)); this.applyGlows(); this.requestRender(); }
   private applyGlows() {
     for (const [id, tk] of this.tokens) {
-      const want = this.admins.has(id);
+      const want = this.glows.has(id); const col = this.glows.get(id) ?? '#ff2020';
+      if (want && tk.glow && tk.glowColor !== col) { (tk.glow.disc.material as THREE.MeshBasicMaterial).color.set(col); (tk.glow.ring.material as THREE.MeshBasicMaterial).color.set(col); (tk.glow.aura.material as THREE.SpriteMaterial).color.set(col); tk.glowColor = col; }
       if (want && !tk.glow) {
-        if (!this.glowTex) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!; const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62); gr.addColorStop(0, 'rgba(255,20,20,1)'); gr.addColorStop(0.55, 'rgba(255,20,20,.7)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); this.glowTex = new THREE.CanvasTexture(c); this.owned.push(this.glowTex); }
-        const dm = new THREE.MeshBasicMaterial({ map: this.glowTex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 });
+        if (!this.glowTex) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!; const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.55, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); this.glowTex = new THREE.CanvasTexture(c); this.owned.push(this.glowTex); }
+        const dm = new THREE.MeshBasicMaterial({ color: col, map: this.glowTex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 });
         const disc = new THREE.Mesh(new THREE.CircleGeometry(84, 32), dm); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.6; disc.renderOrder = 3;
-        const sm = new THREE.SpriteMaterial({ map: this.glowTex, transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, opacity: 0.55 });
+        const sm = new THREE.SpriteMaterial({ color: col, map: this.glowTex, transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, opacity: 0.55 });
         const aura = new THREE.Sprite(sm); aura.scale.set(120, 120, 1); aura.position.y = 26; aura.renderOrder = 4;
-        const ring = this.ringMesh(0xff2020, 47, 53, 0.9, 0.9); (ring.material as THREE.MeshBasicMaterial).toneMapped = false; ring.renderOrder = 5;
-        tk.group.add(disc, aura, ring); tk.glow = { disc, aura, ring };
+        const ring = this.ringMesh(col, 47, 53, 0.9, 0.9); (ring.material as THREE.MeshBasicMaterial).toneMapped = false; ring.renderOrder = 5;
+        tk.group.add(disc, aura, ring); tk.glow = { disc, aura, ring }; tk.glowColor = col;
       } else if (!want && tk.glow) {
-        tk.group.remove(tk.glow.disc, tk.glow.aura, tk.glow.ring); tk.glow.ring.geometry.dispose(); (tk.glow.ring.material as THREE.Material).dispose(); tk.glow.disc.geometry.dispose(); (tk.glow.disc.material as THREE.Material).dispose(); tk.glow.aura.material.dispose(); tk.glow = undefined;
+        tk.group.remove(tk.glow.disc, tk.glow.aura, tk.glow.ring); tk.glow.ring.geometry.dispose(); (tk.glow.ring.material as THREE.Material).dispose(); tk.glow.disc.geometry.dispose(); (tk.glow.disc.material as THREE.Material).dispose(); tk.glow.aura.material.dispose(); tk.glow = undefined; tk.glowColor = undefined;
       }
     }
   }
@@ -422,6 +424,7 @@ export class GameScene {
 
   private syncBoard() {
     const cfg = this.cfg!; const sig = tileSig(cfg.board);
+    const side = cfg.board.length / 4; if (side !== SIDE) { setBoardSide(side); this.boardSig = ''; this.setView(this.overview, false); }
     const mode = sig === CLASSIC_SIG ? 'glb' : 'custom';
     if (mode === this.boardMode && (mode === 'glb' || sig === this.boardSig)) return;
     this.boardMode = mode; this.boardSig = sig;
@@ -440,34 +443,54 @@ export class GameScene {
     for (const c of [...h.children]) { h.remove(c); c.traverse((o) => { const m = o as THREE.Mesh; if (m.userData?.own) { m.geometry?.dispose(); const mats = Array.isArray(m.material) ? m.material : [m.material]; mats.forEach((x) => { (x as THREE.MeshStandardMaterial | undefined)?.map?.dispose(); x?.dispose(); }); } }); }
   }
 
+  private photoTimer = 0;
+  private redrawBoardSoon = () => { clearTimeout(this.photoTimer); this.photoTimer = window.setTimeout(() => { if (this.disposed || this.boardMode !== 'custom') return; this.boardSig = ''; this.syncBoard(); this.requestRender(); }, 120); };
+
   private makeCustomBoard(cfg: Config): THREE.Group {
     const coarse = matchMedia('(pointer: coarse)').matches;
     const N = coarse ? 1536 : 2048, k = N / (2 * HALF);
     const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d')!;
-    g.fillStyle = '#cfe6d4'; g.fillRect(0, 0, N, N);
+    // paleta suave: fieltro verde oscuro y casillas crema (nada de blanco puro, que deslumbra con la luz de la habitación)
+    const bg = g.createRadialGradient(N / 2, N / 2, N * 0.1, N / 2, N / 2, N * 0.75); bg.addColorStop(0, '#3d7a5c'); bg.addColorStop(1, '#244a39');
+    g.fillStyle = bg; g.fillRect(0, 0, N, N);
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    const ICON: Record<string, string> = { go: '⬅', jail: '🔒', parking: '🅿️', gotojail: '👮', chance: '❓', chest: '🎁', tax: '💸', station: '🚂', utility: '💡' };
+    const CARD = '#e6dcc0', CARD_CORNER = '#d6cba9', INK = '#1d2a24', LINE = '#16211c';
     cfg.board.forEach((t, i) => {
       const f = tileFrame(i); const horiz = Math.abs(f.t.x) > 0; // fila superior/inferior: ancho en X
       const w = (f.corner ? CORNER : horiz ? TILE : CORNER) * k, h = (f.corner ? CORNER : horiz ? CORNER : TILE) * k;
       const x = (f.c.x + HALF) * k - w / 2, y = (f.c.z + HALF) * k - h / 2;
-      g.fillStyle = '#f7fbf6'; g.fillRect(x, y, w, h); g.strokeStyle = '#10202e'; g.lineWidth = Math.max(2, N / 700); g.strokeRect(x, y, w, h);
-      if (t.type === 'property' && t.color) { // franja de color hacia el centro
-        const band = 41 * k; g.fillStyle = t.color;
-        if (horiz) g.fillRect(x, f.n.z > 0 ? y + h - band : y, w, band); else g.fillRect(f.n.x > 0 ? x + w - band : x, y, band, h);
-        g.strokeRect(horiz ? x : f.n.x > 0 ? x + w - band : x, horiz ? (f.n.z > 0 ? y + h - band : y) : y, horiz ? w : band, horiz ? band : h);
+      g.fillStyle = f.corner ? CARD_CORNER : CARD; g.fillRect(x, y, w, h); g.strokeStyle = LINE; g.lineWidth = Math.max(3, N / 560); g.strokeRect(x, y, w, h);
+      // franja de color hacia el centro del tablero (más gruesa que antes)
+      const band = (t.type === 'property' && t.color ? 41 : 0) * k;
+      const bx = horiz ? x : f.n.x > 0 ? x + w - band : x, by = horiz ? (f.n.z > 0 ? y + h - band : y) : y, bw = horiz ? w : band, bh = horiz ? band : h;
+      if (band) { g.fillStyle = t.color!; g.fillRect(bx, by, bw, bh); g.strokeRect(bx, by, bw, bh); }
+      // zona útil de la casilla (sin la franja)
+      const ux = horiz ? x : f.n.x > 0 ? x : x + band, uy = horiz ? (f.n.z > 0 ? y : y + band) : y, uw = horiz ? w : w - band, uh = horiz ? h - band : h;
+      const cx = ux + uw / 2, cy = uy + uh / 2;
+      const photo = t.type === 'property' || t.type === 'station' || t.type === 'utility' ? photoFor(t.name, this.redrawBoardSoon) : null;
+      let fs = (f.corner ? 26 : 24) * k;
+      g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; g.fillStyle = INK;
+      const longest = Math.max(...t.name.split(/[\s/]+/).map((wd) => g.measureText(wd).width), 1); // una palabra larga no debe salirse de la casilla
+      if (longest > uw * 0.92) { fs *= (uw * 0.92) / longest; g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; }
+      fs = Math.min(fs, uh * 0.19); g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`;
+      for (let guard = 0; guard < 8 && countLines(g, t.name, uw * 0.94) > 2; guard++) { fs *= 0.9; g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; } // máximo 2 renglones
+      if (photo) { // foto del lugar, recortada para llenar la parte superior de la casilla
+        const ph = uh * 0.5, pw = uw * 0.92, px = cx - pw / 2, py = uy + uh * 0.05; const sc = Math.max(pw / photo.width, ph / photo.height);
+        g.save(); g.beginPath(); g.rect(px, py, pw, ph); g.clip(); g.drawImage(photo, cx - (photo.width * sc) / 2, py + ph / 2 - (photo.height * sc) / 2, photo.width * sc, photo.height * sc); g.restore(); g.strokeRect(px, py, pw, ph);
+        wrapText(g, t.name, cx, py + ph + fs * 1.5, uw * 0.94, fs * 1.08);
+      } else {
+        const em = Math.min(uw, uh) * 0.44; g.font = `${em}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+        g.fillText(tileArt(t.name, t.type), cx, uy + uh * 0.27);
+        g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; wrapText(g, t.name, cx, uy + uh * 0.62, uw * 0.94, fs * 1.08);
       }
-      const cx = x + w / 2, cy = y + h / 2 - (t.type === 'property' ? (horiz ? (f.n.z > 0 ? 14 : -14) * k / 2 : 0) : 0);
-      g.fillStyle = '#10202e'; const fs = (f.corner ? 17 : 15) * k * 1.05; g.font = `700 ${fs}px system-ui, sans-serif`;
-      if (ICON[t.type]) { g.font = `${fs * 2.3}px system-ui, sans-serif`; g.fillText(ICON[t.type], cx, cy - fs * 1.2); g.font = `700 ${fs}px system-ui, sans-serif`; }
-      wrapText(g, t.name, cx + (horiz ? 0 : f.n.x > 0 ? -12 * k : 12 * k), cy + (ICON[t.type] ? fs * 1.0 : -fs * 0.6), w * 0.86, fs * 1.1);
-      const price = t.price ?? t.amount; if (price) { g.fillStyle = '#4b5b66'; g.fillText(`$${price}`, cx, y + h - fs * 1.1); }
+      const price = t.price ?? t.amount; if (price) { g.fillStyle = '#3d4b44'; g.font = `700 ${fs * 0.95}px system-ui, sans-serif`; g.fillText(`$${price}`, cx, uy + uh - fs * 0.9); }
     });
-    g.fillStyle = '#c8102e'; g.save(); g.translate(N / 2, N / 2); g.rotate(-0.42); g.fillRect(-N * 0.27, -N * 0.065, N * 0.54, N * 0.13);
-    g.fillStyle = '#fff'; g.font = `800 ${N * 0.064}px Georgia, serif`; g.fillText('TOÑOPOLY', 0, 0); g.restore();
+    g.fillStyle = '#b3122a'; g.save(); g.translate(N / 2, N / 2); g.rotate(-0.42); g.fillRect(-N * 0.27, -N * 0.065, N * 0.54, N * 0.13);
+    g.strokeStyle = '#f2c94c'; g.lineWidth = N / 260; g.strokeRect(-N * 0.27, -N * 0.065, N * 0.54, N * 0.13);
+    g.fillStyle = '#f4ead0'; g.font = `800 ${N * 0.064}px Georgia, serif`; g.fillText('TOÑOPOLY', 0, 0); g.restore();
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     const group = new THREE.Group();
-    const top = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, 2 * HALF), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+    const top = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, 2 * HALF), new THREE.MeshStandardMaterial({ map: tex, roughness: 1, metalness: 0, color: 0xd2d2cc }));
     top.rotation.x = -Math.PI / 2; top.position.y = BOARD_TOP_Y;
     const slab = new THREE.Mesh(new THREE.BoxGeometry(2 * HALF + 40, BOARD_TOP_Y - 0.1, 2 * HALF + 40), new THREE.MeshStandardMaterial({ color: 0x14231c, roughness: 0.8 }));
     slab.position.y = (BOARD_TOP_Y - 0.1) / 2 + 0.05;
@@ -523,7 +546,7 @@ export class GameScene {
   private syncPlayers() {
     const s = this.state!;
     const groups = new Map<string, string[]>();
-    const keyOf = (p: GameState['players'][number]) => (p.pos === 10 ? `10:${p.inJail ? 1 : 0}` : String(p.pos));
+    const jt = SIDE; const keyOf = (p: GameState['players'][number]) => (p.pos === jt ? `${jt}:${p.inJail ? 1 : 0}` : String(p.pos));
     for (const p of s.players) if (!p.bankrupt) { const k = keyOf(p); const l = groups.get(k); if (l) l.push(p.id); else groups.set(k, [p.id]); }
     const pieces = pieceAssignments(s.players);
     s.players.forEach((p, idx) => {
@@ -535,16 +558,16 @@ export class GameScene {
       tk.turnRing.visible = idx === s.turn && s.phase !== 'over';
       if (!tk.placed) { tk.placed = true; tk.pos.copy(fin); tk.yaw = tk.yawTarget = tk.finalYaw; tk.scale = tk.scaleTarget; tk.lastTile = p.pos; return; }
       if (tk.lastTile !== p.pos) {
-        const d = (p.pos - tk.lastTile + 40) % 40;
+        const NB = 4 * SIDE; const d = (p.pos - tk.lastTile + NB) % NB;
         const mv = s.move;
         if (mv && mv.pl === p.id && mv.from === tk.lastTile && mv.to === p.pos && mv.steps >= 1 && mv.steps <= 24) {
           // movimiento conocido por el servidor (también hacia atrás con Antidado y hasta 24 pasos con Paso Doble)
-          for (let k = 1; k < mv.steps; k++) tk.path.push({ pos: slotVec((((tk.lastTile + mv.dir * k) % 40) + 40) % 40), dur: HOP_MS, arc: 14 });
+          for (let k = 1; k < mv.steps; k++) tk.path.push({ pos: slotVec((((tk.lastTile + mv.dir * k) % NB) + NB) % NB), dur: HOP_MS, arc: 14 });
           tk.path.push({ pos: fin, dur: HOP_MS, arc: 14 });
         } else if (d >= 1 && d <= 12) {
-          for (let k = 1; k < d; k++) tk.path.push({ pos: slotVec((tk.lastTile + k) % 40), dur: HOP_MS, arc: 14 });
+          for (let k = 1; k < d; k++) tk.path.push({ pos: slotVec((tk.lastTile + k) % NB), dur: HOP_MS, arc: 14 });
           tk.path.push({ pos: fin, dur: HOP_MS, arc: 14 });
-        } else tk.path.push({ pos: fin, dur: 650, arc: 90 }); // salto (cárcel, carta…)
+        } else tk.path.push({ pos: fin, dur: 450, arc: 90 }); // salto (cárcel, carta…)
         tk.lastTile = p.pos; tk.yawTarget = tk.yaw;
       } else if (tk.path.length) tk.path[tk.path.length - 1].pos.copy(fin);
       else if (tk.seg) tk.seg.wp.pos.copy(fin);
@@ -624,9 +647,9 @@ export class GameScene {
       const qFinal = this.qForValue(dv[i], (Math.random() - 0.5) * 1.0);
       d.group.visible = true; d.shadow.visible = true;
       if (first) { d.group.position.copy(d.rest); d.group.quaternion.copy(qFinal); d.q.copy(qFinal); d.anim = null; this.placeShadow(d, 0); return; }
-      d.anim = { t0: now + i * 130, dur: 1300, from: new THREE.Vector3(d.rest.x + 160 + Math.random() * 120, 0, d.rest.z + 420 + Math.random() * 120), to: d.rest.clone(), qFinal, axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), spin: (5 + Math.random() * 3) * Math.PI * 2 };
+      d.anim = { t0: now + i * 100, dur: 900, from: new THREE.Vector3(d.rest.x + 160 + Math.random() * 120, 0, d.rest.z + 420 + Math.random() * 120), to: d.rest.clone(), qFinal, axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), spin: (5 + Math.random() * 3) * Math.PI * 2 };
     });
-    if (!first) { this.holdUntil = now + 1500; this.manual = false; } // las fichas esperan a que los dados terminen de rodar
+    if (!first) { this.holdUntil = now + 950; this.manual = false; } // las fichas esperan a que los dados terminen de rodar
   }
   private placeShadow(d: Die, h: number) {
     d.shadow.position.set(d.group.position.x, BOARD_TOP_Y + 0.25, d.group.position.z);
@@ -715,7 +738,7 @@ export class GameScene {
 }
 
 /** Punto por el que pasa una ficha al cruzar una casilla (en la cárcel, el centro de la esquina). */
-const slotVec = (tile: number) => { const s = tile === 10 ? { pos: tileCenter(10) } : slotFor(tile, 0, 1); return new THREE.Vector3(s.pos.x, 0, s.pos.z); };
+const slotVec = (tile: number) => { const s = tile === SIDE ? { pos: tileCenter(SIDE) } : slotFor(tile, 0, 1); return new THREE.Vector3(s.pos.x, 0, s.pos.z); };
 
 /** Coloca el tablero GLB con el centro de la zona jugable en el origen y verifica su escala (1500 unidades). */
 function normalizeBoard(tpl: THREE.Object3D): THREE.Group {
@@ -728,8 +751,13 @@ function normalizeBoard(tpl: THREE.Object3D): THREE.Group {
   return g;
 }
 
+function countLines(g: CanvasRenderingContext2D, text: string, maxW: number) {
+  let n = 1; let cur = '';
+  for (const w of text.split(/ |(?<=\/)/)) { const t = cur ? `${cur} ${w}` : w; if (g.measureText(t).width > maxW && cur) { n++; cur = w; } else cur = t; }
+  return n;
+}
 function wrapText(g: CanvasRenderingContext2D, text: string, x: number, y: number, maxW: number, lh: number) {
-  const words = text.split(' '); const lines: string[] = []; let cur = '';
+  const words = text.split(/ |(?<=\/)/); const lines: string[] = []; let cur = '';
   for (const w of words) { const t = cur ? `${cur} ${w}` : w; if (g.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t; }
   if (cur) lines.push(cur);
   lines.slice(0, 3).forEach((l, i) => g.fillText(l, x, y + (i - (Math.min(3, lines.length) - 1) / 2) * lh));
