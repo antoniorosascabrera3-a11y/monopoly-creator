@@ -296,6 +296,8 @@ function engine(): AudioContext | null {
     return ctx;
   } catch { return null; }
 }
+/** Contexto de audio y salida general (volumen de efectos incluido): las canciones al tirar los dados se conectan aquí. */
+export function audioOut(): { c: AudioContext; dest: AudioNode } | null { const c = engine(); return c && master ? { c, dest: master } : null; }
 if (typeof window !== 'undefined') window.addEventListener('pointerdown', () => { engine(); }, { once: true, capture: true });
 const gated = (key: string, ms: number) => { const now = performance.now(); if (now - (last.get(key) ?? -1e9) < ms) return false; last.set(key, now); return true; };
 const withLevel = (name: string, f: (o: Out) => void) => { if (!bus) return; const g = bus.c.createGain(); g.gain.value = LEVEL[name as SfxName] ?? 1; g.connect(bus.dest); f({ c: bus.c, dest: g, rev: bus.rev }); };

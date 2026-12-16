@@ -2,7 +2,10 @@ import { useEffect, useState } from 'react';
 import { useApp } from '../lib/ctx';
 import { supabase } from '../lib/supabase';
 import { Page, Toggle } from '../components/ui';
+import { SceneryPicker } from '../components/SceneryPicker';
 import type { Config } from '@engine/index.ts';
+import { getSongMode, getSongVolume, setSongMode, setSongVolume, type SongMode } from '../lib/songPrefs';
+import { stopSong } from '../lib/songs/player';
 
 export function Saved() {
   const { uid, go, setDraft, toast } = useApp();
@@ -43,6 +46,25 @@ export function Rules() {
   );
 }
 
+/** Ajustes de las canciones que suenan al tirar los dados (quién las oye y a qué volumen). Se guardan en este navegador. */
+function SongSettings({ sound }: { sound: boolean }) {
+  const [mode, setMode] = useState<SongMode>(getSongMode);
+  const [vol, setVol] = useState(() => Math.round(getSongVolume() * 100));
+  const pick = (m: SongMode) => { setMode(m); setSongMode(m); if (m === 'off') stopSong(); };
+  const opts: [SongMode, string][] = [['all', 'De todos'], ['mine', 'Solo la mía'], ['off', 'Apagadas']];
+  return (
+    <div className="panel space-y-2 p-4">
+      <h2 className="display text-lg">Canciones al tirar los dados</h2>
+      <p className="muted text-xs">Cada jugador puede equipar una canción en la Tienda; suena cuando tira. Elige si quieres oír la de todos, solo la tuya o ninguna.{!sound && ' Ahora tienes los sonidos apagados: actívalos para oírlas.'}</p>
+      <div className="flex flex-wrap gap-1" role="group" aria-label="Quién se oye">{opts.map(([k, l]) => <button key={k} className={`btn !py-1 text-sm ${mode === k ? 'btn-gold' : ''}`} aria-pressed={mode === k} onClick={() => pick(k)}>{l}</button>)}</div>
+      <label className="flex items-center gap-3 text-sm">Volumen
+        <input type="range" min={0} max={100} step={5} value={vol} disabled={mode === 'off'} aria-label="Volumen de las canciones" className="min-w-0 flex-1 accent-[var(--brand)]" onChange={(e) => { const n = Number(e.target.value); setVol(n); setSongVolume(n / 100); }} />
+        <span className="w-10 text-right tabular-nums">{vol}%</span>
+      </label>
+    </div>
+  );
+}
+
 export function Settings() {
   const { theme, setTheme, sound, setSound, toast, quality, setQuality, anim, setAnim, particles, setParticles, guest, email, go } = useApp();
   const Seg = <T extends string>({ v, set, opts }: { v: T; set: (x: T) => void; opts: [T, string][] }) => <div className="flex gap-1">{opts.map(([k, l]) => <button key={k} className={`btn !py-1 text-sm ${v === k ? 'btn-gold' : ''}`} aria-pressed={v === k} onClick={() => set(k)}>{l}</button>)}</div>;
@@ -51,7 +73,9 @@ export function Settings() {
       <div className="space-y-3">
         <Toggle on={theme === 'dark'} onChange={(b) => setTheme(b ? 'dark' : 'light')} label="Modo oscuro" />
         <Toggle on={sound} onChange={setSound} label="Sonidos" />
+        <SongSettings sound={sound} />
         <Toggle on={particles} onChange={setParticles} label="Partículas y efectos (monedas, chispas)" />
+        <div className="panel space-y-2 p-4"><h2 className="display text-lg">Mapa 3D</h2><p className="muted text-xs">Dónde ves la partida. Se aplica la próxima vez que entres a una partida; dentro de la partida ya no se cambia. También puedes elegirlo en la sala de espera.</p><SceneryPicker /></div>
         <div className="panel space-y-2 p-4"><h2 className="display text-lg">Calidad gráfica 3D</h2><Seg v={quality} set={setQuality} opts={[['auto', 'Automática'], ['low', 'Baja'], ['high', 'Alta']]} /><p className="muted text-xs">Baja reduce sombras y resolución; úsala en móviles o equipos lentos.</p></div>
         <div className="panel space-y-2 p-4"><h2 className="display text-lg">Velocidad de animaciones</h2><Seg v={anim === 0 ? '0' : '1'} set={(x) => setAnim(Number(x))} opts={[['1', 'Normal'], ['0', 'Reducidas (sin movimiento)']]} /></div>
         <div className="panel p-4">

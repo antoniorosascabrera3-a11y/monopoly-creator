@@ -81,3 +81,59 @@ select.hud-btn { appearance: auto; padding-right: .4rem; }
 .admin-frame { position: relative; display: inline-flex; border-radius: 999px; background: #000; padding: 3px; animation: adminPulse 2.4s ease-in-out infinite; }
 .admin-frame i { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #ffd23f; box-shadow: 0 0 6px #ffd23f; pointer-events: none; animation: adminSpark 2.2s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) { .admin-name, .admin-crown, .admin-badge, .admin-frame, .admin-frame i { animation: none; } }
+
+/* ───────── Fichas premium RGB: la miniatura recorre los colores (se detiene con "animaciones reducidas") ───────── */
+@keyframes rgbHue { to { filter: hue-rotate(360deg); } }
+.rgb-thumb { animation: rgbHue 9s linear infinite; }
+html[data-anim='0'] .rgb-thumb { animation: none; }
+@media (prefers-reduced-motion: reduce) { .rgb-thumb { animation: none; } }
+
+/* ───────── Emoticones animados (EmoteArt.tsx) ───────── */
+.em-svg .em, .em-svg .em-blink, .em-svg .em-tear, .em-svg .em-tear2, .em-svg .em-z1, .em-svg .em-z2, .em-svg .em-smoke, .em-svg .em-smoke2, .em-svg .em-win, .em-svg .em-peek, .em-svg .em-roll1, .em-svg .em-roll2, .em-svg .em-pop1, .em-svg .em-pop2, .em-svg .em-look { transform-box: fill-box; transform-origin: center; }
+@keyframes emPulse { 0%,100% { transform: scale(.9); opacity: .85; } 50% { transform: scale(1.08); opacity: 1; } }
+@keyframes emBob { 0%,100% { transform: translateY(2px); } 50% { transform: translateY(-3px); } }
+@keyframes emTwirl { 0% { transform: rotate(0) scale(1); } 50% { transform: rotate(180deg) scale(1.12); } 100% { transform: rotate(360deg) scale(1); } }
+@keyframes emFlicker { 0%,100% { transform: scale(1,1) translateY(0); opacity: 1; } 30% { transform: scale(.94,1.08) translateY(-1px); opacity: .85; } 60% { transform: scale(1.04,.94); opacity: 1; } }
+@keyframes emFlicker2 { 0%,100% { transform: scale(1,1); opacity: .9; } 40% { transform: scale(1.1,.9); opacity: 1; } 70% { transform: scale(.9,1.12); opacity: .7; } }
+@keyframes emBlink { 0%,100% { opacity: 1; } 50% { opacity: .1; } }
+@keyframes emShake { 0%,100% { transform: translate(0,0) rotate(0); } 20% { transform: translate(-1.5px,0) rotate(-3deg); } 40% { transform: translate(1.5px,0) rotate(3deg); } 60% { transform: translate(-1px,0) rotate(-2deg); } 80% { transform: translate(1px,0) rotate(2deg); } }
+@keyframes emRocket { 0%,100% { transform: translateY(2px) rotate(-4deg); } 50% { transform: translateY(-4px) rotate(4deg); } }
+@keyframes emCoin { 0% { transform: scaleX(1); } 50% { transform: scaleX(.12); } 100% { transform: scaleX(1); } }
+@keyframes emSquash { 0%,100% { transform: scale(1,1) translateY(0); } 25% { transform: scale(1.12,.86) translateY(3px); } 50% { transform: scale(.9,1.12) translateY(-3px); } 75% { transform: scale(1.06,.94) translateY(1px); } }
+@keyframes emLaugh { 0%,100% { transform: rotate(0) scale(1); } 20% { transform: rotate(-5deg) scale(1.06,.94); } 40% { transform: rotate(5deg) scale(.96,1.05); } 60% { transform: rotate(-4deg) scale(1.05,.95); } 80% { transform: rotate(4deg) scale(.97,1.04); } }
+@keyframes emTear { 0% { transform: translateY(-3px); opacity: 0; } 25% { opacity: 1; } 100% { transform: translateY(18px); opacity: 0; } }
+@keyframes emRage { 0%,100% { transform: translate(0,0) scale(1); } 10%,50%,90% { transform: translate(-1.5px,.5px) scale(1.04); } 30%,70% { transform: translate(1.5px,-.5px) scale(1.07); } }
+@keyframes emBreathe { 0%,100% { transform: scale(1,1); } 50% { transform: scale(1.06,1.1); } }
+@keyframes emZ { 0% { transform: translate(0,6px) scale(.5); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(6px,-12px) scale(1.2); opacity: 0; } }
+@keyframes emShock { 0%,100% { transform: scale(1); } 6% { transform: scale(1.14,.9); } 12% { transform: scale(.92,1.12); } 18% { transform: scale(1.05); } 30% { transform: scale(1); } }
+@keyframes emLook { 0%,40%,100% { transform: translateX(0); } 55% { transform: translateX(-2px); } 80% { transform: translateX(2px); } }
+@keyframes emTip { 0%,100% { transform: rotate(0) translateY(0); } 40% { transform: rotate(-12deg) translateY(-6px); } 60% { transform: rotate(-12deg) translateY(-6px); } }
+@keyframes emWobble { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-7deg); } 75% { transform: rotate(7deg); } }
+@keyframes emSmoke { 0% { transform: translate(0,0) scale(.5); opacity: .9; } 100% { transform: translate(4px,-12px) scale(1.4); opacity: 0; } }
+@keyframes emWin { 0%,100% { fill: #ffe27a; } 50% { fill: #7a5a1a; } }
+@keyframes emPeek { 0%,100% { transform: translateX(0); } 30% { transform: translateX(-4px); } 60% { transform: translateX(4px); } }
+@keyframes emRoll { 0% { transform: rotate(0) translateY(0); } 40% { transform: rotate(180deg) translateY(-7px); } 100% { transform: rotate(360deg) translateY(0); } }
+@keyframes emSwing { 0%,100% { transform: rotate(-14deg); } 50% { transform: rotate(14deg); } }
+@keyframes emPop { 0% { transform: translateY(6px) scale(.4); opacity: 0; } 40% { opacity: 1; } 100% { transform: translateY(-10px) scale(1); opacity: 0; } }
+@keyframes emStepBeat { 0%,100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+@keyframes emStepBob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes emStepJump { 0%,100% { transform: translateY(0) scale(1,1); } 50% { transform: translateY(-6px) scale(.94,1.06); } }
+@keyframes emStepSpin { 0%,100% { transform: scaleX(1); } 25% { transform: scaleX(.5); } 50% { transform: scaleX(.12); } 75% { transform: scaleX(.5); } }
+.em-pulse { animation: emPulse 1.1s ease-in-out infinite; } .em-bob { animation: emBob 1.6s ease-in-out infinite; } .em-twirl { animation: emTwirl 4s linear infinite; }
+.em-flicker { animation: emFlicker .7s ease-in-out infinite; } .em-flicker2 { animation: emFlicker2 .5s ease-in-out infinite; } .em-blink { animation: emBlink 1.2s ease-in-out infinite; }
+.em-shake { animation: emShake .9s ease-in-out infinite; } .em-rocket { animation: emRocket 1.1s ease-in-out infinite; } .em-coin { animation: emCoin 1.8s ease-in-out infinite; }
+.em-squash { animation: emSquash 1.5s ease-in-out infinite; } .em-laugh { animation: emLaugh 1s ease-in-out infinite; } .em-tear { animation: emTear 1.3s ease-in infinite; } .em-tear2 { animation: emTear 1.3s ease-in .55s infinite; }
+.em-rage { animation: emRage .5s linear infinite; } .em-breathe { animation: emBreathe 2.6s ease-in-out infinite; } .em-z1 { animation: emZ 2.2s ease-out infinite; } .em-z2 { animation: emZ 2.2s ease-out 1.1s infinite; }
+.em-shock { animation: emShock 1.8s ease-in-out infinite; } .em-look { animation: emLook 2s ease-in-out infinite; } .em-tip { animation: emTip 2s ease-in-out infinite; transform-origin: 20% 90% !important; }
+.em-wobble { animation: emWobble 1.2s ease-in-out infinite; } .em-smoke { animation: emSmoke 1.8s ease-out infinite; } .em-smoke2 { animation: emSmoke 1.8s ease-out .9s infinite; }
+.em-win0 { animation: emWin 1.6s steps(2) infinite; } .em-win1 { animation: emWin 1.6s steps(2) .5s infinite; } .em-win2 { animation: emWin 1.6s steps(2) 1s infinite; }
+.em-peek { animation: emPeek 2.4s ease-in-out infinite; } .em-roll1 { animation: emRoll 1.4s ease-in-out infinite; } .em-roll2 { animation: emRoll 1.4s ease-in-out .35s infinite reverse; }
+.em-swing { animation: emSwing 1s ease-in-out infinite; transform-origin: 20% 85% !important; } .em-swing2 { animation: emSwing 1.8s ease-in-out infinite; transform-origin: 30% 30% !important; } .em-pop1 { animation: emPop 1.5s ease-out infinite; } .em-pop2 { animation: emPop 1.5s ease-out .7s infinite; }
+.em-beat-px { animation: emStepBeat .9s steps(2) infinite; } .em-bob-px { animation: emStepBob 1s steps(2) infinite; } .em-jump-px { animation: emStepJump 1s steps(3) infinite; } .em-spin-px { animation: emCoin 1.2s steps(4) infinite; } .em-shake-px { animation: emShake .8s steps(4) infinite; } .em-float-px { animation: emStepBob 1.4s steps(3) infinite; }
+html[data-anim='0'] .em-svg *, html[data-anim='0'] .em-svg { animation: none !important; }
+
+/* Selector del color de las fichas RGB (barra con todos los matices) */
+.hue-range { -webkit-appearance: none; appearance: none; height: 10px; border-radius: 999px; outline-offset: 5px; }
+.hue-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 22px; height: 22px; border-radius: 50%; background: #fff; border: 3px solid var(--ink); box-shadow: 0 1px 4px #0006; cursor: pointer; }
+.hue-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #fff; border: 3px solid var(--ink); box-shadow: 0 1px 4px #0006; cursor: pointer; }
+.hue-range:disabled { opacity: .5; }

@@ -4,7 +4,8 @@ import { admin, Fail, must, rng, UUID } from './lib.ts';
 import { finalizeIfOver, progressOps } from './progress.ts';
 import { socialOps } from './social.ts';
 import { moderationOps, assertNotBanned, cleanText } from './moderation.ts';
-import { applyAction, applyTimeout, classicConfig, createGame, modeConfig, sanitizeConfig, maxPlayersFor, PIECES, pieceToken, pieceOfToken, TIMER_CONFIG, type Action } from '../_shared/engine/index.ts';
+import { applyAction, applyTimeout, classicConfig, createGame, modeConfig, sanitizeConfig, maxPlayersFor, FREE_PIECE_TOKENS, pieceOfToken, planClaim, freeToken, dedupePieces, TIMER_CONFIG, type Action } from '../_shared/engine/index.ts';
+import { holdersOf, usedTokens, usedColors, insertPlayer, updatePlayer, favoriteToken, rememberPiece, assertCanUsePiece, type BotRow, type RPRow } from './lobby.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -14,7 +15,7 @@ const cors = {
 // `now` calibra el reloj del cliente con el del servidor.
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b && typeof b === 'object' ? { ...(b as object), now: Date.now() } : b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
-const TOKENS = PIECES.map((p) => pieceToken(p.id)); // por defecto cada jugador recibe una pieza 3D libre
+const TOKENS = [...FREE_PIECE_TOKENS]; // por defecto cada jugador recibe una pieza 3D libre (las de pago solo si las eligió y las posee)
 /** Capacidad de la sala: la elegida al crearla, sin pasar del tope del tablero. */
 const capOf = (room: { max_players?: number | null; config: { board: unknown[] } }) => Math.min(room.max_players ?? 8, maxPlayersFor(room.config.board.length));
 const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#db2777', '#475569'];
@@ -59,7 +60,8 @@ async function handle(uid: string, b: any) {
       for (let i = 0; i < 8; i++) {
         const { data, error } = await admin.from('rooms').insert({ code: code(), host: uid, config, mode, max_players: maxPlayers, is_public: b.isPublic === true, name: cleanRoomName(b.roomName, name) }).select('id, code').single();
         if (error) { if (error.code === '23505') continue; throw new Fail('No se pudo crear la sala'); }
-        await admin.from('room_players').insert({ room_id: data.id, user_id: uid, name, token: TOKENS[0], color: COLORS[0] });
+        const fav = await favoriteToken(uid);
+        await insertPlayer({ room_id: data.id, user_id: uid, name, token: fav ?? TOKENS[0], color: COLORS[0], token_set: !!fav });
         return { roomId: data.id, code: data.code };
       }
       throw new Fail('No se pudo generar un código único, inténtalo de nuevo');
@@ -76,20 +78,36 @@ async function handle(uid: string, b: any) {
       must(!room!.ranked, 'Las partidas clasificatorias solo se entran por la cola', 403);
       const cap = capOf(room!); must(list.length + (room!.bots?.length ?? 0) < cap, `La sala está llena (máximo ${cap} jugadores)`);
       const name = cleanName(b.name);
-      const token = TOKENS.find((t) => !list.some((m) => m.token === t)) ?? TOKENS[0];
-      const color = COLORS.find((x) => !list.some((m) => m.color === x)) ?? COLORS[0];
-      const { error } = await admin.from('room_players').insert({ room_id: room!.id, user_id: uid, name, token, color });
+      const bots = (room!.bots ?? []) as BotRow[]; const fav = await favoriteToken(uid);
+      const token = freeToken(usedTokens(list as RPRow[], bots), TOKENS, fav); // la favorita si está libre; si no, la primera libre (contando también las de los bots)
+      const color = COLORS.find((x) => !usedColors(list as RPRow[], bots).has(x)) ?? COLORS[0];
+      const { error } = await insertPlayer({ room_id: room!.id, user_id: uid, name, token, color, token_set: !!fav && token === fav });
       must(!error, 'No se pudo entrar a la sala');
       return { roomId: room!.id, code: c };
     }
     case 'setPlayer': {
       const room = await getRoom(b.roomId); must(room.status === 'lobby', 'La partida ya empezó');
-      const list = await members(room.id); must(list.some((m) => m.user_id === uid), 'No estás en esta sala', 403);
-      const patch: Record<string, string> = {};
+      const list = (await members(room.id)) as RPRow[]; must(list.some((m) => m.user_id === uid), 'No estás en esta sala', 403);
+      const bots = (room.bots ?? []) as BotRow[];
+      const patch: Record<string, unknown> = {};
       if (b.name !== undefined) patch.name = cleanName(b.name);
-      if (b.token !== undefined) { patch.token = cleanToken(b.token); must(!list.some((m) => m.user_id !== uid && m.token === patch.token), 'Esa ficha ya está en uso'); }
-      if (b.color !== undefined) { patch.color = cleanColor(b.color); must(!list.some((m) => m.user_id !== uid && m.color === patch.color), 'Ese color ya está en uso'); }
-      await admin.from('room_players').update(patch).eq('room_id', room.id).eq('user_id', uid);
+      if (b.token !== undefined) {
+        const tok = cleanToken(b.token);
+        if (pieceOfToken(tok)) { // pieza 3D: libre, o de alguien a quien se le asignó sola (recibe otra), o de un bot (recibe otra)
+          await assertCanUsePiece(uid, tok); // las premium solo si las compró
+          const plan = planClaim(holdersOf(list, bots), uid, tok, TOKENS); must(plan.ok, plan.ok ? '' : plan.error);
+          if (plan.ok) {
+            for (const mv of plan.moves) {
+              if (mv.bot) await admin.from('rooms').update({ bots: bots.map((x) => (x.id === mv.id ? { ...x, token: mv.token } : x)) }).eq('id', room.id);
+              else await updatePlayer(room.id, mv.id, { token: mv.token, token_set: false });
+            }
+          }
+        } else must(!list.some((m) => m.user_id !== uid && m.token === tok), 'Esa ficha ya está en uso'); // emoji o imagen
+        patch.token = tok; patch.token_set = true;
+      }
+      if (b.color !== undefined) { const c = cleanColor(b.color); must(!usedColors(list, bots, uid).has(c), 'Ese color ya está en uso'); patch.color = c; }
+      await updatePlayer(room.id, uid, patch);
+      if (typeof patch.token === 'string') await rememberPiece(uid, patch.token);
       return { ok: true };
     }
     case 'leave': {
@@ -111,7 +129,8 @@ async function handle(uid: string, b: any) {
       const list = await members(room.id); const bots = (room.bots ?? []) as { id: string; name: string; token: string; color: string; level: 'easy' | 'normal' | 'hard' }[];
       must(list.length + bots.length >= 2, 'Se necesitan al menos 2 jugadores');
       must(!(room.ranked && bots.length), 'No hay bots en partidas clasificatorias');
-      const state = createGame([...list.map((m) => ({ id: m.user_id, name: m.name, token: m.token, color: m.color })), ...bots.map((x) => ({ id: x.id, name: x.name, token: x.token, color: x.color, bot: x.level }))], room.config, rng, Date.now());
+      const roster = dedupePieces([...list.map((m) => ({ id: m.user_id, name: m.name, token: m.token, color: m.color })), ...bots.map((x) => ({ id: x.id, name: x.name, token: x.token, color: x.color, bot: x.level }))], TOKENS); // sin fichas 3D repetidas
+      const state = createGame(roster, room.config, rng, Date.now());
       const { error } = await admin.from('game_states').insert({ room_id: room.id, state, version: 0 });
       must(!error, 'No se pudo iniciar la partida');
       await admin.from('rooms').update({ status: 'playing' }).eq('id', room.id);
@@ -126,8 +145,8 @@ async function handle(uid: string, b: any) {
       const room = await getRoom(b.roomId); must(room.host === uid, 'Solo el anfitrión', 403); must(room.status === 'lobby', 'La partida ya empezó'); must(!room.ranked, 'No hay bots en clasificatorias');
       const level = ['easy', 'normal', 'hard'].includes(b.level) ? b.level : 'normal';
       const list = await members(room.id); const bots = [...(room.bots ?? [])]; must(list.length + bots.length < capOf(room), 'La sala está llena');
-      const n = bots.length + 1; const used = new Set([...list.map((m) => m.token), ...bots.map((x: { token: string }) => x.token)]);
-      const usedC = new Set([...list.map((m) => m.color), ...bots.map((x: { color: string }) => x.color)]);
+      const n = bots.length + 1; const used = usedTokens(list as RPRow[], bots as BotRow[]);
+      const usedC = usedColors(list as RPRow[], bots as BotRow[]);
       bots.push({ id: `bot-${crypto.randomUUID().slice(0, 8)}`, name: `Bot ${n} (${level === 'easy' ? 'fácil' : level === 'hard' ? 'difícil' : 'normal'})`, token: TOKENS.find((t) => !used.has(t)) ?? TOKENS[0], color: COLORS.find((c) => !usedC.has(c)) ?? COLORS[0], level });
       await admin.from('rooms').update({ bots }).eq('id', room.id); return { ok: true };
     }
@@ -156,7 +175,9 @@ async function handle(uid: string, b: any) {
       if (!nl.some((m) => m.user_id === uid)) {
         const { data: nr } = await admin.from('rooms').select('host').eq('id', next!).single();
         if (!nl.length && nr) await admin.from('rooms').update({ host: uid }).eq('id', next!);
-        await admin.from('room_players').insert({ room_id: next, user_id: uid, name: me!.name, token: TOKENS.find((t) => !nl.some((m) => m.token === t)) ?? me!.token, color: COLORS.find((c) => !nl.some((m) => m.color === c)) ?? me!.color });
+        const nb = ((await admin.from('rooms').select('bots').eq('id', next!).single()).data?.bots ?? []) as BotRow[];
+        const keep = pieceOfToken(me!.token) ? me!.token : null; const tk = freeToken(usedTokens(nl as RPRow[], nb), TOKENS, keep); // conserva la pieza que tenía si sigue libre
+        await insertPlayer({ room_id: next, user_id: uid, name: me!.name, token: tk, color: COLORS.find((c) => !usedColors(nl as RPRow[], nb).has(c)) ?? me!.color, token_set: !!keep && tk === keep && (me as RPRow).token_set !== false });
       }
       const { data: nroom } = await admin.from('rooms').select('code').eq('id', next!).single();
       return { roomId: next, code: nroom?.code };

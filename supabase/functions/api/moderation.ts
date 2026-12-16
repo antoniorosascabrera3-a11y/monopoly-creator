@@ -2,6 +2,7 @@
 // Todo se valida aquí con los permisos reales de la tabla `staff_roles` del que llama (nunca con lo que diga el cliente).
 import { admin, Fail, must, isUuid } from './lib.ts';
 import { findProfanity, PROFANITY_MESSAGE } from '../_shared/profanity.ts';
+import { DIAMOND_CONFIG } from '../_shared/engine/index.ts';
 
 type Role = { id: string; label: string; color: string; color2: string | null; icon: string; style: string; priority: number; can_moderate: boolean; can_manage: boolean; frame: boolean; glow: boolean; builtin: boolean };
 type Helpers = { getRoom: (id: unknown) => Promise<any>; members: (id: string) => Promise<any[]>; play: (uid: string, roomId: string, actionId: string, a: any) => Promise<unknown> }; // deno-lint-ignore-line no-explicit-any
@@ -103,6 +104,17 @@ export async function moderationOps(uid: string, b: any, h: Helpers): Promise<un
       const out = []; for (const p of data ?? []) out.push({ ...p, ban: await activeBan(p.id) }); return { users: out };
     }
 
+    // ── regalar diamantes 💎 (solo quien administra rangos; queda en el registro y cada regalo es un movimiento distinto del libro de diamantes)
+    case 'diamondGrant': {
+      await needManage(uid); must(isUuid(b.userId), 'Jugador inválido');
+      const amount = Number(b.amount); must(Number.isInteger(amount) && amount >= 1 && amount <= DIAMOND_CONFIG.staffMax, `La cantidad debe ser un número entero de 1 a ${DIAMOND_CONFIG.staffMax}`);
+      const note = String(b.note ?? '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      const { data: target } = await admin.from('profiles').select('id').eq('id', b.userId).maybeSingle(); must(target, 'Ese jugador todavía no tiene perfil');
+      const r = await admin.rpc('grant_diamonds', { p_user: b.userId, p_amount: amount, p_reason: 'staff', p_ref: crypto.randomUUID() });
+      must(!r.error || r.error.code !== 'PGRST202', 'Los diamantes aún no están activados en la base de datos: falta ejecutar la migración 20261222000000_diamonds.sql');
+      must(r.data === true, 'No se pudieron regalar los diamantes');
+      await log(uid, 'diamond_grant', b.userId, { amount, note }); return { ok: true, amount };
+    }
     // ── expulsar de una sala
     case 'modKick': {
       const me = await needMod(uid); must(isUuid(b.userId), 'Jugador inválido'); await assertAbove(me, uid, b.userId);

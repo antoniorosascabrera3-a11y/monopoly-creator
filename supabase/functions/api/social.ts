@@ -1,8 +1,9 @@
 // Amigos, bloqueos, invitaciones, chat/emotes y cola competitiva.
 import { admin, Fail, must, isUuid, rng } from './lib.ts';
-import { createGame, modeConfig, sanitizeConfig, classicConfig, FREE_ITEMS, shopItem, RANK_CONFIG } from '../_shared/engine/index.ts';
+import { createGame, modeConfig, sanitizeConfig, classicConfig, FREE_ITEMS, shopItem, RANK_CONFIG, packOfEmote, ownsEmote } from '../_shared/engine/index.ts';
 import { ensureProfile } from './progress.ts';
 import { cleanText } from './moderation.ts';
+import { favoriteToken } from './lobby.ts';
 
 export const MM_CONFIG = { size: 4, baseWindow: 150, growPerSec: 6, minWaitFor3: 60, minWaitFor2: 120, staleSec: 20, maxPairPerDay: 3, chatPerTenSec: 5, emoteCooldownMs: 3000 };
 type Helpers = { getRoom: (id: unknown) => Promise<any>; members: (id: string) => Promise<any[]>; code: () => string; TOKENS: string[]; COLORS: string[] }; // deno-lint-ignore-line no-explicit-any
@@ -51,11 +52,13 @@ export async function socialOps(uid: string, b: any, h: Helpers): Promise<unknow
     }
     case 'emote': {
       must(isUuid(b.roomId), 'Sala inválida'); const room = await h.getRoom(b.roomId); const me = (await h.members(room.id)).find((m) => m.user_id === uid); must(me, 'No estás en la sala', 403);
-      const item = shopItem(String(b.item)); must(item?.type === 'emote', 'Emote desconocido');
-      if (!FREE_ITEMS.includes(item!.id)) must((await admin.from('inventory').select('item_id').eq('user_id', uid).eq('item_id', item!.id).maybeSingle()).data, 'No tienes ese emote', 403);
+      const emoteId = String(b.item); const pack = packOfEmote(emoteId); // emote de un paquete animado o emote suelto de la tienda básica
+      must(pack || shopItem(emoteId)?.type === 'emote', 'Emote desconocido');
+      const have = new Set<string>([...FREE_ITEMS, ...((await admin.from('inventory').select('item_id').eq('user_id', uid)).data ?? []).map((r) => r.item_id)]);
+      must(ownsEmote(have, emoteId), pack ? `Necesitas el paquete ${pack.name}` : 'No tienes ese emote', 403);
       const { data: last } = await admin.from('room_messages').select('created_at').eq('room_id', room.id).eq('user_id', uid).eq('kind', 'emote').order('id', { ascending: false }).limit(1);
       must(!last?.length || Date.now() - new Date(last[0].created_at).getTime() >= MM_CONFIG.emoteCooldownMs, 'Espera un momento antes de otro emote', 429);
-      await admin.from('room_messages').insert({ room_id: room.id, user_id: uid, name: me.name, kind: 'emote', body: item!.id }); return { ok: true };
+      await admin.from('room_messages').insert({ room_id: room.id, user_id: uid, name: me.name, kind: 'emote', body: emoteId }); return { ok: true };
     }
     case 'queueLeave': { await admin.from('mm_queue').delete().eq('user_id', uid); return { ok: true }; }
     case 'queueJoin': {
@@ -104,7 +107,10 @@ async function queueStatus(uid: string, h: Helpers) {
   }
   const profs = (await admin.from('profiles').select('id, username').in('id', group.map((g) => g.user_id))).data ?? [];
   const order = [...group].sort(() => rng() - 0.5);
-  const rows = order.map((g, i) => ({ room_id: room!.id, user_id: g.user_id, name: profs.find((p) => p.id === g.user_id)?.username ?? 'Jugador', token: h.TOKENS[i % h.TOKENS.length], color: h.COLORS[i % h.COLORS.length] }));
+  // cada quien lleva su ficha favorita (la última que eligió o equipó, incluidas las premium que compró) si nadie más la tiene; si no, una gratuita libre
+  const usedTok = new Set<string>(); const favs = await Promise.all(order.map((g) => favoriteToken(g.user_id)));
+  const picked = order.map((_, i) => { const f = favs[i]; const t = f && !usedTok.has(f) ? f : (h.TOKENS.find((x) => !usedTok.has(x)) ?? h.TOKENS[i % h.TOKENS.length]); usedTok.add(t); return t; });
+  const rows = order.map((g, i) => ({ room_id: room!.id, user_id: g.user_id, name: profs.find((p) => p.id === g.user_id)?.username ?? 'Jugador', token: picked[i], color: h.COLORS[i % h.COLORS.length] }));
   await admin.from('room_players').insert(rows);
   const state = createGame(rows.map((r) => ({ id: r.user_id, name: r.name, token: r.token, color: r.color })), cfg, rng, Date.now());
   await admin.from('game_states').insert({ room_id: room!.id, state, version: 0 });

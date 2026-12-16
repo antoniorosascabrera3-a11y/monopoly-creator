@@ -5,6 +5,7 @@ import { api } from '../lib/api';
 import { allRoles, loadRoles, roleDef, useRoles, type RoleDef } from '../lib/roles';
 import { Page } from '../components/ui';
 import { ICONS, StyledName, PlayerName, staffOf } from '../components/AdminName';
+import { DIAMOND_CONFIG } from '@engine/index.ts';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 const ICON_LIST = ['none', 'crown', 'shield', 'star', 'heart', 'bolt', 'flame', 'diamond', 'wrench'] as const;
@@ -74,6 +75,23 @@ function Roles() {
 }
 
 interface U { id: string; username: string; display_role: string; name_color: string | null; ban: { until: string; reason: string | null } | null }
+/** Regalar diamantes a un jugador (solo quien puede administrar). Queda anotado en el registro de acciones y en el historial del jugador. */
+function GiveDiamonds({ userId, name }: { userId: string; name: string }) {
+  const { toast } = useApp(); const [n, setN] = useState(100); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
+  const ok = Number.isInteger(n) && n >= 1 && n <= DIAMOND_CONFIG.staffMax;
+  const give = async () => {
+    if (!ok || !confirm(`¿Regalar ${n} 💎 a ${name}?`)) return; setBusy(true);
+    try { const r = await api<{ amount: number }>({ op: 'diamondGrant', userId, amount: n, note }); toast(`Regalaste ${r.amount} 💎 a ${name}`, 'ok'); setNote(''); } catch (e) { toast(msg(e), 'err'); } finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <input type="number" inputMode="numeric" min={1} max={DIAMOND_CONFIG.staffMax} step={1} className="field !w-24 !py-1 text-sm" value={Number.isFinite(n) ? n : ''} onChange={(e) => setN(Math.floor(Number(e.target.value)))} aria-label={`Diamantes para ${name}`} />
+      <input className="field !w-auto min-w-0 flex-1 !py-1 text-sm" maxLength={80} placeholder="Motivo (opcional; queda en el registro)" value={note} onChange={(e) => setNote(e.target.value)} aria-label="Motivo del regalo" />
+      <button className="btn btn-gold !py-1 text-xs" disabled={!ok || busy} onClick={give}>💎 Regalar</button>
+    </div>
+  );
+}
+
 function Players({ canManage }: { canManage: boolean }) {
   const { toast } = useApp(); useRoles();
   const [q, setQ] = useState(''); const [list, setList] = useState<U[]>([]); const [reason, setReason] = useState('');
@@ -91,7 +109,8 @@ function Players({ canManage }: { canManage: boolean }) {
             {canManage && <select className="field !w-auto !py-1 text-sm" value={u.display_role} onChange={(e) => run({ op: 'roleAssign', userId: u.id, role: e.target.value }, 'Rango asignado')} aria-label="Rango">{allRoles().map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}</select>}
             {[['10 min', 10], ['1 h', 60], ['1 día', 1440], ['7 días', 10080]].map(([l, m]) => <button key={m} className="btn !py-1 text-xs" onClick={() => confirm(`¿Suspender a ${u.username} por ${l}?`) && run({ op: 'modBan', userId: u.id, minutes: m, reason }, 'Suspendido')}><Ban size={12} />{l}</button>)}
             {u.ban && <button className="btn btn-gold !py-1 text-xs" onClick={() => run({ op: 'modUnban', userId: u.id }, 'Suspensión levantada')}><ShieldCheck size={12} />Levantar</button>}
-          </div></li>))}
+          </div>
+          {canManage && <GiveDiamonds userId={u.id} name={u.username} />}</li>))}
         {list.length === 0 && <li className="muted text-sm">Busca a un jugador para asignarle un rango o suspenderlo. Para expulsar a alguien de una sala usa el martillo junto a su nombre dentro de la sala.</li>}</ul>
     </section>
   );
@@ -117,9 +136,9 @@ function Words() {
 }
 
 interface L { id: number; action: string; created_at: string; actorName: string | null; targetName: string | null; detail: Record<string, unknown> }
-const ACT: Record<string, string> = { kick: 'expulsó a', ban: 'suspendió a', unban: 'levantó la suspensión de', roleSave: 'guardó el rango', roleDelete: 'eliminó el rango', roleAssign: 'asignó rango a', wordAdd: 'agregó la palabra' };
+const ACT: Record<string, string> = { kick: 'expulsó a', ban: 'suspendió a', unban: 'levantó la suspensión de', roleSave: 'guardó el rango', roleDelete: 'eliminó el rango', roleAssign: 'asignó rango a', wordAdd: 'agregó la palabra', diamond_grant: 'regaló diamantes a' };
 function Log() {
   const [log, setLog] = useState<L[]>([]); const { toast } = useApp();
   useEffect(() => { api<{ log: L[] }>({ op: 'modLog' }).then((r) => setLog(r.log)).catch((e) => toast(msg(e), 'err')); }, [toast]);
-  return <section className="panel p-3"><h2 className="display mb-2 text-lg">Registro de acciones</h2><ul className="space-y-1 text-sm">{log.map((x) => <li key={x.id}><span className="muted text-xs">{new Date(x.created_at).toLocaleString()} · </span><b>{x.actorName ?? '—'}</b> {ACT[x.action] ?? x.action} {x.targetName ?? ''} {x.detail?.role ? `(${String(x.detail.role)})` : ''}{x.detail?.minutes ? `(${String(x.detail.minutes)} min)` : ''}{x.detail?.id ? `(${String(x.detail.id)})` : ''}</li>)}{log.length === 0 && <li className="muted">Sin acciones registradas.</li>}</ul></section>;
+  return <section className="panel p-3"><h2 className="display mb-2 text-lg">Registro de acciones</h2><ul className="space-y-1 text-sm">{log.map((x) => <li key={x.id}><span className="muted text-xs">{new Date(x.created_at).toLocaleString()} · </span><b>{x.actorName ?? '—'}</b> {ACT[x.action] ?? x.action} {x.targetName ?? ''} {x.detail?.role ? `(${String(x.detail.role)})` : ''}{x.detail?.minutes ? `(${String(x.detail.minutes)} min)` : ''}{x.detail?.amount ? `(${String(x.detail.amount)} 💎${x.detail?.note ? ` · ${String(x.detail.note)}` : ''})` : ''}{x.detail?.id ? `(${String(x.detail.id)})` : ''}</li>)}{log.length === 0 && <li className="muted">Sin acciones registradas.</li>}</ul></section>;
 }

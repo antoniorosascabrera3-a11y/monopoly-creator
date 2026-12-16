@@ -7,10 +7,15 @@ import { loadModel, measure, normalize, unloadModel, type NormSpec } from './glt
 import { STUDIO_ID, disposeTree, prepareRoom, roomById, type PreparedRoom } from './rooms3d';
 import { BOARD_SHIFT, BOARD_TOP_Y, CORNER, HALF, HALF_CLASSIC, SIDE, TILE, houseSlot, setBoardSide, slotFor, tileAt, tileCenter, tileFrame, yawOf } from './board3dLayout';
 import { photoFor, tileArt } from './tileArt';
-import { VEHICLE_LENGTH, pieceAssignments, vehicleById } from './vehicles3d';
+import { VEHICLE_LENGTH, isPremiumPiece, pieceAssignments, vehicleById, type PieceId } from './vehicles3d';
+import { buildPremiumPiece, type PremiumPiece } from './premiumPieces';
+import { ParticleField, type HueMode, type TrailShape } from './fx3d';
 
 export type ViewPreset = 'angular' | 'cenital';
 export interface SceneStatus { loading: number; failed: string[] }
+/** Aspecto personalizado de la ficha de un jugador (cosméticos que tiene equipados). */
+export interface TokenLook { hue: HueMode; trail: TrailShape | null }
+export interface EffectsOpts { /** false = animaciones reducidas: las fichas premium quedan quietas y no hay estelas. */ animate: boolean; /** false = sin partículas (estelas). */ particles: boolean }
 export interface SceneOptions {
   dark: boolean; room: string; follow: boolean; quality?: 'auto' | 'high' | 'low';
   onPick: (tile: number) => void; onStatus: (s: SceneStatus) => void; onContextLost?: () => void;
@@ -51,6 +56,8 @@ interface Token {
   pos: THREE.Vector3; lift: number; yaw: number; yawTarget: number; scale: number; scaleTarget: number;
   path: Waypoint[]; seg: { from: THREE.Vector3; t0: number; wp: Waypoint } | null;
   placed: boolean; lastTile: number; finalYaw: number; fallback: THREE.Object3D | null;
+  /** Pieza elegida y, si es premium, su modelo animado; `look` y `trail` vienen de los cosméticos del jugador. */
+  piece: PieceId; fx: PremiumPiece | null; look: HueMode; trail: TrailShape | null; lastX: number; lastZ: number;
   /** Resplandor rojo de administrador (solo visual). */
   glow?: { disc: THREE.Mesh; aura: THREE.Sprite; ring: THREE.Mesh }; glowColor?: string;
 }
@@ -100,6 +107,11 @@ export class GameScene {
   private cfg: Config | null = null;
   private tokens = new Map<string, Token>();
   private glows = new Map<string, string>();
+  private looks = new Map<string, TokenLook>();
+  private effects: EffectsOpts = { animate: true, particles: true };
+  private fields = new Map<TrailShape, ParticleField>();
+  private lastDraw = 0;
+  private readonly fxInterval: number;
   private glowTex: THREE.CanvasTexture | null = null;
   private dice: Die[] = [];
   private lastRollKey: string | null = null;
@@ -129,6 +141,7 @@ export class GameScene {
     mount.appendChild(canvas);
 
     this.followOn = opts.follow;
+    this.fxInterval = opts.quality === 'low' ? 66 : (coarse && opts.quality !== 'high') ? 40 : 33; // ms entre cuadros cuando solo hay animaciones de adorno
     this.camera = new THREE.PerspectiveCamera(40, 1, 30, 60000);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true; this.controls.dampingFactor = 0.12;
@@ -288,6 +301,21 @@ export class GameScene {
 
   /* ───────── Cámara que sigue la ficha ───────── */
 
+  /** Cosméticos de cada jugador (matiz RGB de su ficha y estela). */
+  setLooks(m: Record<string, TokenLook>) {
+    this.looks = new Map(Object.entries(m));
+    for (const [id, tk] of this.tokens) this.applyTokenLook(id, tk);
+    this.requestRender();
+  }
+  setEffects(e: EffectsOpts) {
+    this.effects = e;
+    for (const tk of this.tokens.values()) tk.fx?.setAnimated(e.animate);
+    if (!e.particles || !e.animate) for (const f of this.fields.values()) f.clear();
+    this.requestRender();
+  }
+  private applyTokenLook(id: string, tk: Token) {
+    const l = this.looks.get(id); tk.look = l?.hue ?? 'cycle'; tk.trail = l?.trail ?? null; tk.fx?.setLook(tk.look);
+  }
   /** Jugadores con rol de administrador: su ficha lleva un resplandor rojo pulsante. */
   setGlows(m: Record<string, string>) { this.glows = new Map(Object.entries(m)); this.applyGlows(); this.requestRender(); }
   private applyGlows() {
@@ -360,6 +388,8 @@ export class GameScene {
       const m = o as THREE.Mesh; if (m.userData?.own) { m.geometry?.dispose(); const mats = Array.isArray(m.material) ? m.material : [m.material]; mats.forEach((x) => { (x as THREE.MeshBasicMaterial | undefined)?.map?.dispose(); x?.dispose(); }); }
     });
     freeInstanced(this.houses, () => {}); freeInstanced(this.hotels, () => {});
+    for (const tk of this.tokens.values()) tk.fx?.dispose();
+    for (const f of this.fields.values()) f.dispose();
     for (const o of this.owned) o.dispose();
     this.env.dispose(); this.scene.clear();
     this.renderer.dispose(); this.renderer.forceContextLoss();
@@ -368,20 +398,32 @@ export class GameScene {
 
   /* ───────── Bucle (solo dibuja cuando hay algo que mover) ───────── */
 
-  private requestRender = () => { if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.frame); };
+  /** true = el cuadro anterior solo se dibujó por el adorno de las fichas premium (se puede espaciar). */
+  private ambientOnly = false;
+  private requestRender = () => { this.ambientOnly = false; if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.frame); };
 
+  /** ¿Hay algo que se anima solo (fichas premium visibles)? Entonces se dibuja de forma continua, pero con un límite de cuadros para no gastar batería. */
+  private hasAmbient() {
+    if (!this.effects.animate) return false;
+    for (const tk of this.tokens.values()) if (tk.fx && tk.group.visible) return true;
+    return false;
+  }
   private frame = (now: number) => {
     this.raf = 0; if (this.disposed) return;
-    const dt = Math.min(0.05, Math.max(0.001, (now - (this.last || now - 16)) / 1000)); this.last = now;
+    // Si lo único que se mueve es el adorno de las fichas premium, se salta el cuadro hasta que toque (30 fps; 15 en calidad baja)
+    if (this.lastDraw && now - this.lastDraw < this.fxInterval - 2 && this.ambientOnly) { this.raf = requestAnimationFrame(this.frame); return; }
+    const dt = Math.min(0.05, Math.max(0.001, (now - (this.last || now - 16)) / 1000)); this.last = now; this.lastDraw = now;
     const tokBusy = this.updateTokens(now, dt), diceBusy = this.updateDice(now);
     let busy = tokBusy || diceBusy || now < this.holdUntil;
     busy = this.updateBursts(now) || busy;
     busy = this.updateCamera(now) || busy;
     busy = this.updateFollow(now, dt) || busy;
+    busy = this.updateTrails(dt) || busy;
+    const ambient = this.hasAmbient();
     this.controls.update(); this.clampCamera();
     this.renderer.render(this.scene, this.camera);
     if (!tokBusy && !diceBusy && now >= this.holdUntil) this.reportSettled();
-    if (busy) this.requestRender(); else this.last = 0;
+    if (busy || ambient) { if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.frame); this.ambientOnly = !busy; } else { this.last = 0; this.lastDraw = 0; this.ambientOnly = false; }
   };
 
   private resize() {
@@ -534,23 +576,39 @@ export class GameScene {
     return this.own(g);
   }
 
-  private createToken(id: string, idx: number, color: string, piece: Parameters<typeof vehicleById>[0]): Token {
+  private createToken(id: string, idx: number, color: string, piece: PieceId): Token {
     const group = new THREE.Group(); const holder = new THREE.Group(); group.add(holder);
-    const fallback = this.makeFallbackCar(color); holder.add(fallback);
     const shadow = this.makeBlob(52); shadow.userData.own = false; group.add(shadow); this.owned.push(shadow.geometry, shadow.material as THREE.Material);
     const ring = this.ringMesh(color, 33, 37.5, 0.45); group.add(ring); this.owned.push(ring.geometry, ring.material as THREE.Material);
     const turnRing = this.ringMesh(0xffffff, 40.5, 44.5, 0.5, 0.95); turnRing.visible = false; group.add(turnRing); this.owned.push(turnRing.geometry, turnRing.material as THREE.Material);
     this.root.add(group);
-    const tk: Token = { idx, group, holder, turnRing, pos: new THREE.Vector3(), lift: 0, yaw: 0, yawTarget: 0, scale: 1, scaleTarget: 1, path: [], seg: null, placed: false, lastTile: 0, finalYaw: 0, fallback };
-    this.tokens.set(id, tk); this.applyGlows();
-    const v = vehicleById(piece);
+    const tk: Token = { idx, group, holder, turnRing, pos: new THREE.Vector3(), lift: 0, yaw: 0, yawTarget: 0, scale: 1, scaleTarget: 1, path: [], seg: null, placed: false, lastTile: 0, finalYaw: 0, fallback: null, piece, fx: null, look: 'cycle', trail: null, lastX: 0, lastZ: 0 };
+    this.tokens.set(id, tk); this.applyGlows(); this.applyTokenLook(id, tk);
+    this.buildModel(tk, color);
+    return tk;
+  }
+  /** Pone el modelo de la ficha: las premium se construyen por código al instante; las gratuitas cargan su .glb (con un coche simple mientras tanto). */
+  private buildModel(tk: Token, color: string) {
+    const holder = tk.holder;
+    if (isPremiumPiece(tk.piece)) {
+      const fx = buildPremiumPiece(tk.piece, tk.look, this.effects.animate); tk.fx = fx; holder.add(fx.root); return;
+    }
+    const fallback = this.makeFallbackCar(color); holder.add(fallback); tk.fallback = fallback;
+    const v = vehicleById(tk.piece);
     this.load(v.id).then((tpl) => {
-      if (!tpl || this.disposed) return;
+      if (!tpl || this.disposed || tk.piece !== v.id) return;
       const m = normalize(tpl, { yaw: v.yaw, fit: v.fit, trim: v.trim });
       if (tk.fallback) { holder.remove(tk.fallback); tk.fallback.traverse((o) => { const x = o as THREE.Mesh; if (x.isMesh) { x.geometry.dispose(); (x.material as THREE.Material).dispose(); } }); tk.fallback = null; }
       holder.add(m); this.requestRender();
     });
-    return tk;
+  }
+  /** Cambia la pieza de una ficha ya creada (por ejemplo si el servidor reasignó una repetida). */
+  private swapPiece(tk: Token, piece: PieceId, color: string) {
+    tk.piece = piece;
+    for (const c of [...tk.holder.children]) tk.holder.remove(c);
+    if (tk.fx) { tk.fx.dispose(); tk.fx = null; }
+    tk.fallback = null;
+    this.buildModel(tk, color); this.requestRender();
   }
 
   private syncPlayers() {
@@ -561,6 +619,7 @@ export class GameScene {
     const pieces = pieceAssignments(s.players);
     s.players.forEach((p, idx) => {
       const tk = this.tokens.get(p.id) ?? this.createToken(p.id, idx, p.color, pieces.get(p.id)!);
+      if (tk.piece !== pieces.get(p.id)) this.swapPiece(tk, pieces.get(p.id)!, p.color);
       tk.group.visible = !p.bankrupt; if (p.bankrupt) return;
       const list = groups.get(keyOf(p))!; const slot = slotFor(p.pos, list.indexOf(p.id), list.length, { jail: p.inJail });
       const fin = new THREE.Vector3(slot.pos.x, 0, slot.pos.z);
@@ -587,8 +646,9 @@ export class GameScene {
 
   private updateTokens(now: number, dt: number) {
     let busy = false;
-    for (const tk of this.tokens.values()) {
+    for (const [id, tk] of this.tokens) {
       if (!tk.group.visible) continue;
+      const wasSeg = !!tk.seg; let landed = false;
       if (tk.glow) { const k = 0.65 + 0.35 * Math.sin(now / 320); (tk.glow.disc.material as THREE.MeshBasicMaterial).opacity = k; tk.glow.aura.material.opacity = 0.3 + 0.3 * k; tk.glow.disc.scale.setScalar(0.92 + 0.12 * k); (tk.glow.ring.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.5 * k; tk.glow.ring.scale.setScalar(0.95 + 0.1 * k); busy = true; }
       if (!tk.seg && tk.path.length && now >= this.holdUntil) {
         const wp = tk.path.shift()!; tk.seg = { from: tk.pos.clone(), t0: now, wp };
@@ -598,7 +658,7 @@ export class GameScene {
       if (tk.seg) {
         const k = Math.min(1, (now - tk.seg.t0) / tk.seg.wp.dur);
         tk.pos.lerpVectors(tk.seg.from, tk.seg.wp.pos, ease(k)); tk.lift = Math.sin(Math.PI * k) * tk.seg.wp.arc;
-        if (k >= 1) { tk.pos.copy(tk.seg.wp.pos); tk.seg = null; tk.lift = 0; }
+        if (k >= 1) { tk.pos.copy(tk.seg.wp.pos); tk.seg = null; tk.lift = 0; landed = !tk.path.length; }
         busy = true;
       } else if (tk.path.length) busy = true; // esperando a que termine el dado
       const dy = shortest(tk.yawTarget - tk.yaw);
@@ -606,7 +666,31 @@ export class GameScene {
       const ds = tk.scaleTarget - tk.scale; if (Math.abs(ds) > 0.002) { tk.scale += ds * Math.min(1, dt * 10); busy = true; } else tk.scale = tk.scaleTarget;
       tk.group.position.set(tk.pos.x, BOARD_TOP_Y, tk.pos.z); tk.group.rotation.y = tk.yaw; tk.group.scale.setScalar(tk.scale);
       tk.holder.position.y = tk.lift; // el salto solo levanta la ficha; anillo y sombra se quedan en el tablero
+      if (tk.fx) tk.fx.update(now / 1000, dt); // las fichas premium se animan solas (el bucle las dibuja de forma continua, con límite de cuadros: ver `frame`)
+      this.emitTrail(id, tk, wasSeg, landed, now);
     }
+    return busy;
+  }
+
+  /* ───────── Estelas ───────── */
+
+  private fieldFor(kind: TrailShape) {
+    let f = this.fields.get(kind);
+    if (!f) { f = new ParticleField(kind); this.fields.set(kind, f); this.root.add(f.points); }
+    return f;
+  }
+  private emitTrail(id: string, tk: Token, wasSeg: boolean, landed: boolean, now: number) {
+    const moved = Math.hypot(tk.pos.x - tk.lastX, tk.pos.z - tk.lastZ); tk.lastX = tk.pos.x; tk.lastZ = tk.pos.z;
+    if (!tk.trail || !this.effects.animate || !this.effects.particles) return;
+    const f = this.fieldFor(tk.trail); const y = BOARD_TOP_Y + 7 + tk.lift * 0.6; const hueT = (now / 1000) * 0.11;
+    if (wasSeg && moved > 0.01) f.move(id, tk.pos.x, y, tk.pos.z, moved, hueT);
+    if (landed) f.land(tk.pos.x, BOARD_TOP_Y + 6, tk.pos.z, hueT);
+  }
+  private updateTrails(dt: number) {
+    let busy = false;
+    if (!this.fields.size) return false;
+    const h = this.renderer.getDrawingBufferSize(new THREE.Vector2()).y;
+    for (const f of this.fields.values()) { f.setScale(h, this.camera.fov); if (f.update(dt, BOARD_TOP_Y + 1)) busy = true; }
     return busy;
   }
 

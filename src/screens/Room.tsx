@@ -7,14 +7,35 @@ import { useRoom, type Room as RoomT, type RP } from '../lib/useRoom';
 import { PRESET_COLORS, loadTokens, type SavedToken } from '../lib/tokens';
 import { imageToToken } from '../lib/img';
 import { TokenIcon } from '../components/ui';
-import { PIECES, pieceAssignments, pieceName, pieceOfToken, pieceToken } from '@engine/index.ts';
-import { thumbUrl } from '../utils/vehicles3d';
+import { DIAMOND_PRICE, FREE_PIECES, PREMIUM_PIECES, holderOfPiece, ownsPiece, pieceAssignments, pieceName, pieceOfToken, pieceToken, type Holder } from '@engine/index.ts';
+import { rgbThumb, thumbUrl } from '../utils/vehicles3d';
 import { Game } from './Game';
 import { PlayerName, AdminJoinBanner, useStaff } from '../components/AdminName';
 import { ModMenu, useCanModerate } from '../components/ModMenu';
 import { ChatDock } from '../components/ChatDock';
+import { SceneryPicker } from '../components/SceneryPicker';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
+
+/** Casilla de una pieza en la sala: libre, tuya, asignada sola a otro (se puede quitar), elegida por otro (bloqueada) o premium sin comprar. */
+function PieceButton({ pc, holders, uid, owned, price, onPick }: { pc: { id: string; name: string }; holders: Holder[]; uid: string; owned: boolean; price?: number; onPick: () => void }) {
+  const h = holderOfPiece(holders, pc.id as never); const mine = h?.id === uid; const soft = !!h && !mine && !h.set; const blocked = !!h && !mine && h.set;
+  const hn = h ? h.name.replace(/\s*\(.*\)$/, '') : ''; // "Bot 1 (normal)" → "Bot 1" para que quepa en la casilla
+  const locked = !owned;
+  const who = locked ? `🔒 ${price} 💎` : !h ? 'libre' : mine ? 'tuya' : soft ? `↔ ${hn}` : hn;
+  return (
+    <li>
+      <button disabled={blocked} onClick={onPick} aria-pressed={mine} data-piece={pc.id} data-locked={locked || undefined}
+        aria-label={locked ? `${pc.name}: ficha premium sin comprar, cuesta ${price} diamantes` : `${pc.name}: ${!h ? 'libre' : mine ? 'es tu ficha' : blocked ? `elegida por ${h.name}` : `asignada automáticamente a ${h.name}; si la eliges, a esa persona se le dará otra`}`}
+        title={locked ? `Premium · ${price} 💎. Se compra en la Tienda.` : soft ? `Se le asignó sola a ${h!.name}. Si la eliges, a esa persona se le dará otra pieza libre.` : blocked ? `La eligió ${h!.name}` : undefined}
+        className="relative flex w-full flex-col items-center rounded-lg border p-1 disabled:cursor-not-allowed" style={{ borderColor: mine ? 'var(--gold)' : 'var(--line)', outline: mine ? '2px solid var(--gold)' : undefined, background: 'var(--bg)' }}>
+        <img src={thumbUrl(pc.id)} alt="" className={`aspect-square w-full object-contain${rgbThumb(pc.id) ? ' rgb-thumb' : ''}`} style={{ opacity: blocked ? 0.3 : locked ? 0.55 : soft ? 0.75 : 1, filter: locked ? 'saturate(0.6)' : undefined }} draggable={false} />
+        <span className="w-full truncate text-center text-[10px] font-bold leading-tight">{pc.name}</span>
+        <span className="muted w-full truncate text-center text-[9px] leading-tight" style={{ color: soft ? 'var(--gold)' : undefined }}>{who}</span>
+      </button>
+    </li>
+  );
+}
 
 export function Lobby({ room, players, online, reload }: { room: Room_; players: RP[]; online: Set<string>; reload: () => Promise<void> }) {
   const { uid, go, toast, me: prof } = useApp();
@@ -26,16 +47,18 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
   useEffect(() => { loadTokens(uid).then(setSaved).catch(() => {}); }, [uid]);
   useEffect(() => { if (me && !name) setName(me.name); }, [me, name]);
 
-  const patch = async (p: Record<string, string>) => { try { await api({ op: 'setPlayer', roomId: room.id, ...p }); await reload(); } catch (e) { toast(msg(e), 'err'); } };
+  // Siempre se vuelve a leer la sala, también cuando el servidor rechaza el cambio (p. ej. porque otro jugador acaba de tomar esa ficha): el menú nunca se queda con datos viejos.
+  const patch = async (p: Record<string, string>) => { try { await api({ op: 'setPlayer', roomId: room.id, ...p }); } catch (e) { toast(msg(e), 'err'); } finally { await reload().catch(() => {}); } };
+  const bots = (room.bots ?? []) as { id: string; name: string; token: string; color: string; level: string }[];
   const takenTok = (t: string) => players.some((p) => p.user_id !== uid && p.token === t);
-  const owner = (id: string) => players.find((p) => pieceOfToken(p.token) === id);
-  const assigned = pieceAssignments(players.map((p) => ({ id: p.user_id, token: p.token })));
-  const takenCol = (c: string) => players.some((p) => p.user_id !== uid && p.color === c);
+  // Quién tiene cada ficha: jugadores y bots. `set` = la eligió él mismo; si no, se le asignó sola y se la puede quedar otro (recibirá una libre).
+  const holders: Holder[] = [...players.map((p) => ({ id: p.user_id, name: p.name, token: p.token, bot: false, set: p.token_set !== false })), ...bots.map((b) => ({ id: b.id, name: b.name, token: b.token, bot: true, set: false }))];
+  const assigned = pieceAssignments(holders.map((h) => ({ id: h.id, token: h.token })));
+  const takenCol = (c: string) => players.some((p) => p.user_id !== uid && p.color === c) || bots.some((b) => b.color === c);
   const link = `${location.origin}${location.pathname}?sala=${room.code}`;
   const r = room.config.rules;
   const staff = useStaff(players.map((p) => p.user_id));
   const canMod = useCanModerate();
-  const bots = (room.bots ?? []) as { id: string; name: string; token: string; color: string; level: string }[];
   const total = players.length + bots.length;
   const maxP = Math.min(room.max_players ?? 8, maxPlayersFor(room.config.board.length));
   const ownedColors = SHOP.filter((i) => i.type === 'tokenColor' && (prof?.inventory ?? []).includes(i.id)).map((i) => i.value!).filter((c) => !PRESET_COLORS.includes(c));
@@ -65,12 +88,12 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
             {players.map((p) => (
               <li key={p.user_id} className="flex items-center gap-2">
                 <TokenIcon token={p.token} color={p.color} size={34} />
-                <span className="min-w-0 flex-1"><span className="block truncate font-semibold"><PlayerName name={p.name} staff={staff(p.user_id)} />{p.user_id === uid && ' (tú)'}{p.user_id === room.host && ' · anfitrión'}</span><span className="muted block truncate text-xs">{pieceName(assigned.get(p.user_id)!)}{pieceOfToken(p.token) ? '' : ' (asignada)'}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate font-semibold"><PlayerName name={p.name} staff={staff(p.user_id)} />{p.user_id === uid && ' (tú)'}{p.user_id === room.host && ' · anfitrión'}</span><span className="muted block truncate text-xs">{pieceName(assigned.get(p.user_id)!)}{pieceOfToken(p.token) ? (p.token_set === false ? ' · asignada' : '') : ' (asignada)'}</span></span>
                 {canMod(staff(p.user_id), p.user_id) && <ModMenu roomId={room.id} userId={p.user_id} name={p.name} />}
                 <span title={online.has(p.user_id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: online.has(p.user_id) ? 'var(--ok)' : '#9ca3af' }} />
               </li>
             ))}
-            {bots.map((b) => <li key={b.id} className="flex items-center gap-2"><TokenIcon token={b.token} color={b.color} size={34} /><span className="min-w-0 flex-1"><span className="block truncate font-semibold"><Bot size={13} className="mr-1 inline" />{b.name}</span><span className="muted block text-xs">Bot controlado por el servidor</span></span>{isHost && <button className="btn !p-1.5" aria-label="Quitar bot" onClick={() => botOp({ op: 'removeBot', botId: b.id })}><X size={14} /></button>}</li>)}
+            {bots.map((b) => <li key={b.id} className="flex items-center gap-2"><TokenIcon token={b.token} color={b.color} size={34} /><span className="min-w-0 flex-1"><span className="block truncate font-semibold"><Bot size={13} className="mr-1 inline" />{b.name}</span><span className="muted block truncate text-xs">{pieceName(assigned.get(b.id)!)} · bot controlado por el servidor</span></span>{isHost && <button className="btn !p-1.5" aria-label="Quitar bot" onClick={() => botOp({ op: 'removeBot', botId: b.id })}><X size={14} /></button>}</li>)}
           </ul>
           {isHost && !room.ranked && <div className="mt-3 space-y-2 border-t pt-3" style={{ borderColor: 'var(--line)' }}><div className="flex flex-wrap items-center gap-1.5"><span className="text-xs font-bold">Añadir bot:</span>{(['easy', 'normal', 'hard'] as const).map((l) => <button key={l} className="btn !py-1 text-xs" disabled={total >= maxP} onClick={() => botOp({ op: 'addBot', level: l })}>{l === 'easy' ? 'Fácil' : l === 'normal' ? 'Normal' : 'Difícil'}</button>)}</div><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!r.botReplace} onChange={(e) => botOp({ op: 'setBotReplace', value: e.target.checked })} />Reemplazar por un bot a quien se ausente (3 turnos sin actuar)</label><p className="muted text-[11px]">Los bots son jugadores automáticos, siempre identificados. Las partidas con bots no dan puntos competitivos.</p></div>}
           <p className="muted mt-3 text-xs">Dinero inicial ${r.startMoney} · Salida ${r.goSalary} · {r.auctions ? 'con' : 'sin'} subastas · {r.mortgages ? 'con' : 'sin'} hipotecas{r.maxTurns ? ` · máx. ${r.maxTurns} rondas` : ''} · lanzar {r.rollSeconds ? `${r.rollSeconds} s` : 'sin límite'} · gestionar {r.manageSeconds ? `${r.manageSeconds} s` : 'sin límite'}{r.specialCards ? ' · cartas especiales' : ''}</p>
@@ -81,21 +104,21 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
           <label className="lbl" htmlFor="pname">Nombre</label>
           <div className="mb-3 flex gap-2"><input id="pname" className="field" maxLength={20} value={name} onChange={(e) => setName(e.target.value)} /><button className="btn" onClick={() => patch({ name })}>Guardar</button></div>
           <div className="mb-1 text-sm font-semibold">Pieza 3D</div>
-          <ul className="mb-3 grid grid-cols-5 gap-1.5" aria-label="Elegir ficha">
-            {PIECES.map((pc) => {
-              const o = owner(pc.id); const mine = o?.user_id === uid; const taken = !!o && !mine;
-              return (
-                <li key={pc.id}>
-                  <button disabled={taken} onClick={() => patch({ token: pieceToken(pc.id) })} aria-pressed={mine} aria-label={`${pc.name}${taken ? ` (elegida por ${o!.name})` : ''}`}
-                    className="relative flex w-full flex-col items-center rounded-lg border p-1 disabled:cursor-not-allowed" style={{ borderColor: mine ? 'var(--gold)' : 'var(--line)', outline: mine ? '2px solid var(--gold)' : undefined, background: 'var(--bg)' }}>
-                    <img src={thumbUrl(pc.id)} alt="" className="aspect-square w-full object-contain" style={{ opacity: taken ? 0.3 : 1 }} draggable={false} />
-                    <span className="w-full truncate text-center text-[10px] font-bold leading-tight">{pc.name}</span>
-                    <span className="muted w-full truncate text-center text-[9px] leading-tight">{taken ? o!.name : mine ? 'tuya' : 'libre'}</span>
-                  </button>
-                </li>
-              );
+          <ul className="mb-1 grid grid-cols-5 gap-1.5" aria-label="Elegir ficha">
+            {FREE_PIECES.map((pc) => <PieceButton key={pc.id} pc={pc} holders={holders} uid={uid} owned onPick={() => patch({ token: pieceToken(pc.id) })} />)}
+          </ul>
+          <div className="mb-1 mt-3 flex items-center justify-between gap-2 text-sm font-semibold">
+            <span>Fichas premium RGB <span aria-hidden>💎</span></span>
+            <button className="muted text-xs underline" onClick={() => go({ name: 'shop' })}>Ir a la tienda</button>
+          </div>
+          <ul className="mb-1 grid grid-cols-5 gap-1.5" aria-label="Fichas premium">
+            {PREMIUM_PIECES.map((pc) => {
+              const owned = ownsPiece(new Set(prof?.inventory ?? []), pc.id);
+              return <PieceButton key={pc.id} pc={pc} holders={holders} uid={uid} owned={owned} price={DIAMOND_PRICE[pc.rarity]}
+                onPick={() => (owned ? patch({ token: pieceToken(pc.id) }) : toast(`${pc.name} es premium: cuesta ${DIAMOND_PRICE[pc.rarity]} 💎. Cómprala en la Tienda y vuelve a elegirla aquí.`, 'err'))} />;
             })}
           </ul>
+          <p className="muted mb-3 text-[11px]">Las piezas con “↔ nombre” se le asignaron solas a esa persona: si la eliges, recibe otra. Las que dicen solo un nombre ya las eligió él o ella. Tu última elección se guarda para la próxima sala.</p>
           <div className="mb-3 flex flex-wrap gap-1.5">
             {[...PRESET_COLORS, ...ownedColors].map((c) => <button key={c} disabled={takenCol(c)} onClick={() => patch({ color: c })} aria-label={`Color ${c}`} className="h-7 w-7 rounded-full ring-1 ring-black/30 disabled:opacity-25" style={{ background: c, outline: me?.color === c ? '3px solid var(--gold)' : undefined, outlineOffset: 1 }} />)}
           </div>
@@ -110,6 +133,12 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
           </div>
           </details>
         </div>
+      </div>
+
+      <div className="panel mt-4 p-4">
+        <h2 className="display mb-0.5 text-lg">Mapa 3D</h2>
+        <p className="muted mb-2 text-xs">Elige dónde quieres ver la partida. Es solo para ti: cada jugador escoge su propio mapa y no cambia ninguna regla. Dentro de la partida ya no se cambia; si quieres otro, vuelve a elegirlo aquí o en Ajustes.</p>
+        <SceneryPicker />
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-3">

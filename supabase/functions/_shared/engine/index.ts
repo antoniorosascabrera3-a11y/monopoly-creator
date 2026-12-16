@@ -9,3 +9,5 @@ export * from './modes.ts';
 export * from './bots.ts';
 export * from './progression.ts';
 export * from './themes.ts';
+export * from './lobby.ts';
+export * from './cosmetics.ts';

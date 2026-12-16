@@ -78,4 +78,31 @@ Convención: ✅ hecho y probado · 🟡 hecho parcialmente · ⬜ pendiente. Na
 ## Etapa: 6 salas 3D nuevas
 - [x] Salas 2–7 (sala de juegos, dormitorio, cuarto al atardecer, interior moderno, interrogatorio, habitación futurista) optimizadas (webp + meshopt) en public/models/.
 - [x] Zona del tablero por sala: mesas bajas (juegos), mesita de centro (dormitorio), mesa de nube (atardecer), mesa de comedor (interior), mesa de madera (interrogatorio), OfficeTable (futurista).
-- [x] Selector de sala en la partida; la última elección se recuerda en el navegador.
+- [x] La última elección de sala se recuerda en el navegador. (Ya no se cambia dentro de la partida: ver «Fichas del lobby y mapa 3D previo».)
+
+## Etapa: fichas del lobby y mapa 3D previo (checkpoint 1 de la tienda de diamantes)
+- [x] Causa de «a veces no se puede elegir ficha»: (1) la ficha que se asignaba sola al entrar bloqueaba a los demás aunque su dueño nunca la eligió; (2) las fichas de los bots no se contaban (duplicados lobby/partida); (3) si el servidor rechazaba un cambio, el menú no se recargaba y quedaba con datos viejos hasta 5 s.
+- [x] Lógica pura compartida `engine/lobby.ts` (`planClaim`, `freeToken`, `dedupePieces`, `holderOfPiece`) + `api/lobby.ts` (tolerante a que falte la columna). `setPlayer`: libre → se toma; asignada sola o de un bot → se toma y la otra persona recibe una libre (intercambio); elegida por otro jugador → rechazo con su nombre. `start` desduplica por seguridad. `join`/`create`/`rematch` usan la ficha favorita (`profiles.equipped.piece`) si está libre.
+- [x] Migración `20261221000000_room_piece_flag.sql` (`room_players.token_set`). Opcional: sin ella todo funciona y las fichas cuentan como elegidas.
+- [x] Menú de fichas del lobby: libre / tuya / «↔ nombre» (cambiable) / bloqueada; muestra bots; recarga siempre (`finally`).
+- [x] Menú «Mapa 3D» con vista previa (`SceneryPicker`, `public/rooms/*.jpg`) en la sala de espera y en Ajustes; precalienta el modelo; avisa de modelos pesados en celular. Se quitó el selector del HUD de la partida (`Game.tsx` solo lee `readScenery()`). Clave `mc.room3d` sin cambios.
+- [x] Pruebas: `tests/lobby.test.ts`, `tests/scenery.test.ts` (151 en total).
+
+## Etapa: diamantes, fichas RGB, estelas, efectos de victoria, emoticones y sonidos de tirada (TERMINADA, pendiente de verificar en vivo)
+Decisiones de diseño (no repetir la discusión):
+- **Sin microtransacciones** (dinero real) hasta que el dueño lo pida. Diamantes 💎 solo se ganan jugando y con staff (`diamondGrant`, registrado en `mod_log`).
+- `profiles.diamonds` + `diamond_ledger` (idempotente por `(user_id, reason, ref)`); RPC solo service_role: `grant_diamonds`, `buy_item_diamonds` (atómica). `ShopItem.currency?: 'coins'|'diamonds'`. Precios en 💎: común 100, raro 250, épico 600, legendario 1200. Ganancias en `DIAMOND_CONFIG` (propuesta, hay que balancear con datos reales): partida +2, victoria +5, primera victoria del día +5, misión diaria +3, semanal +15, logro +15, premio de temporada según rango; mismos filtros que las monedas (partida válida, sin abandono, sin tope casual).
+- Tipos nuevos de `ItemType`: `piece`, `trail`, `rollSound`, `emotePack`; `equipped.piece|trail|rollSound|winFx`; `setLook` valida `pieceHue` ('cycle' o 0–359).
+- Fichas premium **procedurales** (Three.js, sin .glb): neon_ring, diamond, crystals, gear, rocket, crown, ghost, disco, tesseract, taco, ufo, planet… Material RGB con `onBeforeCompile` (tiempo/matiz), halos y chispas; miniaturas PNG renderizadas en `public/pieces/`. `PIECES` gana `premium: true`; el servidor exige tenerla en el inventario (`pc_<id>`); los defaults/bots/matchmaking usan solo las gratuitas (`FREE_PIECE_TOKENS`).
+- Estelas con `ParticleField` (shader de puntos); los demás jugadores se ven con `usePublicProfiles(...).equipped`.
+- Efectos de victoria: overlay canvas-2D, **todos** ven el efecto equipado del ganador; ids existentes (`wf_conf`, `wf_fire`, `wf_gold`) se conservan.
+- Emoticones: paquetes (`emotePack`) de 8 emotes SVG animados (Neón, Pixel, Gelatina, Magnate); `emote` y ChatDock aceptan emote suelto o paquete.
+- Sonidos de tirada: canciones **originales y sintetizadas** (WebAudio offline → AudioBuffer; sin material con derechos), géneros phonk, corrido, rap y más; suenan para todos con la canción equipada por quien tira; ajuste todas / solo mías / apagado y volumen. No se puede escuchar desde aquí: verificar a oído.
+- [x] Servidor: diamantes, catálogo, ops (`20261222000000_diamonds.sql`, `20261221000000_room_piece_flag.sql`; `buy` por moneda, `equip`, `setLook`, `diamondHistory`, `diamondGrant`, `emote` con paquetes)
+- [x] Fichas premium (14) + estelas (8): `src/utils/premiumPieces.ts`, `fx3d.ts` (RGB + `ParticleField`), integradas en `scene3d.ts`; los demás jugadores se ven con su perfil público; con «animaciones reducidas» la ficha queda quieta y sin estela
+- [x] Emoticones: 4 paquetes × 8 animados (`EmoteArt.tsx`), pestañas en el chat de la partida
+- [x] Efectos de victoria: 13 (`victoryFx.ts`, `WinFxCanvas.tsx`), los ve todo el mundo; lo que no termina solo se desvanece (`fxFade`)
+- [x] Sonidos: 14 canciones originales en `src/lib/songs/` (DSP puro, se generan en un Worker, 22,05 kHz mono, ≈8–10 s, mismo volumen RMS); `player.ts` las toca por la salida de `sfx.ts`; ajustes en Ajustes (todos / solo la mía / apagadas + volumen, `songPrefs.ts`); en `Game.tsx` suena la canción de quien tira
+- [x] Tienda/colección/billetera + panel staff: `Store.tsx` rehecha (💎/monedas, vistas previas en vivo en `ShopPreview.tsx`, compra con confirmación, equipar, color RGB, historial de 💎), píldora 💎 en el menú, «Regalar 💎» en Admin (con registro)
+- [x] Pruebas: `tests/visuals.test.ts` (44), `tests/songs.test.ts` (20), más `sql.test.ts` y `cosmetics.test.ts` (PGlite). Verificación visual en navegador sin GPU (fichas, estelas, efectos, emoticones, tienda, flujo de compra, canción al tirar en las 3 opciones).
+- **Sin verificar:** nada se probó contra el Supabase real (el servidor solo con PGlite); el audio **no se pudo escuchar** (solo análisis numérico: duración, volumen, silencios, tempo, huella espectral); rendimiento de fichas/estelas animadas en celulares reales (solo render por software); balance de la economía de 💎 es una propuesta; microtransacciones intencionalmente NO implementadas.

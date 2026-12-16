@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Config, GameState } from '@engine/index.ts';
-import { GameScene, type SceneStatus, type ViewPreset } from '../utils/scene3d';
+import { GameScene, type EffectsOpts, type SceneStatus, type TokenLook, type ViewPreset } from '../utils/scene3d';
 
 export interface Board3DProps {
   state: GameState; cfg: Config; rollKey: string; dark: boolean;
@@ -10,6 +10,10 @@ export interface Board3DProps {
   follow: boolean;
   /** Resplandor de staff: lista `id|#color` de jugadores cuyo rango tiene brillo 3D. */
   glows?: string[];
+  /** Cosméticos de cada jugador (id → matiz RGB y estela). Se serializa para que solo cambie cuando cambian de verdad. */
+  looks?: Record<string, TokenLook>;
+  /** Efectos de adorno: animaciones de las fichas premium y estelas (se apagan con "animaciones reducidas"). */
+  effects?: EffectsOpts;
   quality?: 'auto' | 'high' | 'low';
   /** Órdenes de cámara: `n` cambia en cada pulsación para repetir la misma vista. */
   viewCmd: { preset: ViewPreset; n: number } | null;
@@ -22,7 +26,7 @@ export interface Board3DProps {
 }
 
 /** Lienzo 3D a pantalla completa. Solo dibuja el estado que llega por props: no envía acciones ni modifica la partida. */
-export default function Board3D({ state, cfg, rollKey, dark, room, follow, quality, glows, viewCmd, focusCmd, onTile, onSettled, onFallback }: Board3DProps) {
+export default function Board3D({ state, cfg, rollKey, dark, room, follow, quality, glows, looks, effects, viewCmd, focusCmd, onTile, onSettled, onFallback }: Board3DProps) {
   const mount = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GameScene | null>(null);
   const [status, setStatus] = useState<SceneStatus>({ loading: 1, failed: [] });
@@ -55,6 +59,10 @@ export default function Board3D({ state, cfg, rollKey, dark, room, follow, quali
   useEffect(() => { sceneRef.current?.sync(state, cfg, rollKey); }, [state, cfg, rollKey]);
   const glowKey = (glows ?? []).join(',');
   useEffect(() => { sceneRef.current?.setGlows(Object.fromEntries((glowKey ? glowKey.split(',') : []).map((x) => x.split('|') as [string, string]))); }, [glowKey, attempt]);
+  const looksKey = JSON.stringify(looks ?? {});
+  useEffect(() => { sceneRef.current?.setLooks(JSON.parse(looksKey)); }, [looksKey, attempt]);
+  const animate = effects?.animate ?? true, particles = effects?.particles ?? true;
+  useEffect(() => { sceneRef.current?.setEffects({ animate, particles }); }, [animate, particles, attempt]);
   useEffect(() => { sceneRef.current?.setDark(dark); }, [dark]);
   useEffect(() => { sceneRef.current?.setRoom(room); }, [room, attempt]);
   useEffect(() => { sceneRef.current?.setFollow(follow); }, [follow, attempt]);

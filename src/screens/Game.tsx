@@ -22,8 +22,14 @@ import { Board3DView } from '../components/Safe3D';
 import { Dice } from '../components/Dice';
 import { Modal, TokenIcon } from '../components/ui';
 import { TradeModal, TradeSummary } from '../components/Trade';
-import { ROOM_OPTIONS } from '../utils/roomList';
+import { readScenery } from '../lib/scenery';
 import { MusicDock } from '../components/MusicDock';
+import { usePublicProfiles } from '../lib/me';
+import { parseHue } from '../utils/fx3d';
+import { songById, trailById } from '@engine/index.ts';
+import { playSong, prepareSong, stopSong } from '../lib/songs/player';
+import { getSongMode, getSongVolume, shouldPlaySong } from '../lib/songPrefs';
+import type { TokenLook } from '../utils/scene3d';
 
 type Cam = 'cenital' | 'angular';
 const store = {
@@ -86,7 +92,7 @@ function TileInfo({ i, state, cfg }: { i: number; state: GameState; cfg: Config 
 }
 
 export function Game({ room, players, state, online, connected, reload }: { room: Room; players: RP[]; state: GameState; online: Set<string>; connected: boolean; reload: () => Promise<void> }) {
-  const { uid, go, toast, sound, theme, setTheme, setSound, quality } = useApp();
+  const { uid, go, toast, sound, theme, setTheme, setSound, quality, anim, particles, me: account } = useApp();
   const cfg = room.config;
   const me = state.players.find((p) => p.id === uid);
   const cp = state.players[state.turn]; const myTurn = cp.id === uid;
@@ -100,8 +106,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [custom, setCustom] = useState(10);
 
   // Escenario 3D, cámara y panel abierto (se recuerdan en este navegador)
-  const [scenery, setScenery] = useState(() => { const v = store.get('mc.room3d'); return ROOM_OPTIONS.some((r) => r.id === v) ? v! : matchMedia('(pointer: coarse)').matches ? 'studio' : 'room1'; });
-  const chooseRoom = (id: string) => { setScenery(id); store.set('mc.room3d', id); };
+  // El mapa 3D se elige ANTES de iniciar (sala de espera o Ajustes) y aquí solo se lee: dentro de la partida ya no se cambia.
+  const [scenery] = useState(readScenery);
   const [follow, setFollow] = useState(() => store.get('mc.follow3d') !== 'off');
   const [cam, setCam] = useState<Cam>('angular');
   const [viewCmd, setViewCmd] = useState<{ preset: Cam; n: number } | null>(null);
@@ -113,6 +119,33 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [forced, setForced] = useState<string | null>(null);
   const staff = useStaff(state.players.map((p) => p.id));
   const canMod = useCanModerate();
+  // Cosméticos que se ven en el tablero: matiz de la ficha RGB y estela de cada jugador (los de los demás vienen de su perfil público; los bots no tienen)
+  const pubs = usePublicProfiles(state.players.map((p) => p.id));
+  const looks = useMemo(() => {
+    const out: Record<string, TokenLook> = {};
+    for (const p of state.players) {
+      const eq = p.id === uid ? account?.profile.equipped : pubs[p.id]?.equipped; if (!eq) continue;
+      const trail = trailById(eq.trail);
+      out[p.id] = { hue: parseHue(eq.pieceHue), trail: trail ? trail.kind : null };
+    }
+    return out;
+  }, [state.players, pubs, uid, account]);
+  const effects = useMemo(() => ({ animate: anim !== 0, particles }), [anim, particles]);
+  // Canción que cada jugador tiene equipada para cuando tira los dados (los bots no tienen; la de los demás viene de su perfil público)
+  const rollSongs = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const p of state.players) { const eq = p.id === uid ? account?.profile.equipped : pubs[p.id]?.equipped; const sg = songById(eq?.rollSound); if (sg) out[p.id] = sg.id; }
+    return out;
+  }, [state.players, pubs, uid, account]);
+  const rollSongsRef = useRef(rollSongs); rollSongsRef.current = rollSongs;
+  // Las canciones se generan con calma, antes de necesitarlas, para que suenen justo al tirar
+  useEffect(() => {
+    if (!sound) return; const mode = getSongMode(); if (mode === 'off') return;
+    const ids = new Set<string>(); for (const [pid, sid] of Object.entries(rollSongs)) if (mode === 'all' || pid === uid) ids.add(sid);
+    ids.forEach((id) => { void prepareSong(id); });
+  }, [rollSongs, sound, uid]);
+  useEffect(() => { if (!sound) stopSong(); }, [sound]);
+  useEffect(() => () => stopSong(0.3), []);
   const nameOf = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? '';
 
   const run = async (a: Action) => {
@@ -141,7 +174,12 @@ export function Game({ room, players, state, online, connected, reload }: { room
     const prevS = seen.current.state; if (state.seq <= seen.current.seq) return;
     const lastFx = seen.current.fx; seen.current = { seq: state.seq, fx: state.fx?.id ?? lastFx, state };
     const rolled = !!state.dice && keyOf(state) !== keyOf(prevS);
-    if (rolled) sfx('dice', sound);
+    if (rolled) {
+      sfx('dice', sound);
+      // al tirar suena la canción que tiene equipada quien tira (si este dispositivo la quiere oír)
+      const roller = state.players[state.turn]; const song = roller ? rollSongsRef.current[roller.id] : undefined;
+      if (song && roller && shouldPlaySong(getSongMode(), sound, roller.id, uid)) void playSong(song, getSongVolume());
+    }
     const later = (n: SfxName, ms = rolled ? ROLL_MS : 0, opt?: { i?: number }) => setTimeout(() => sfx(n, sound, opt), ms);
     // ── dinero: números flotantes (todos los jugadores) + sonido según el monto (el mío). Una vez por `seq`: sin duplicados por Realtime/polling.
     const newFloats: Float[] = []; const shk: Record<string, number> = {};
@@ -353,7 +391,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
   const hud3d = (
     <div className="fixed inset-0 overflow-hidden" style={{ background: 'var(--board)' }}>
-      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} quality={quality} glows={state.players.flatMap((p) => { const d = roleDef(staff(p.id).role); return d?.glow ? [`${p.id}|${staffColor(staff(p.id).color, d)}`] : []; })} viewCmd={viewCmd} focusCmd={focusCmd}
+      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} quality={quality} glows={state.players.flatMap((p) => { const d = roleDef(staff(p.id).role); return d?.glow ? [`${p.id}|${staffColor(staff(p.id).color, d)}`] : []; })} looks={looks} effects={effects} viewCmd={viewCmd} focusCmd={focusCmd}
         onTile={setTile} onSettled={setSettledKey} onFallback={() => setView3d(false)} />
 
       {/* Arriba: jugadores y controles discretos */}
@@ -371,9 +409,6 @@ export function Game({ room, players, state, online, connected, reload }: { room
             <button className="hud-btn" aria-pressed={cam === 'angular'} onClick={() => pickCam('angular')}>Angular</button>
             <button className="hud-btn" aria-pressed={follow} onClick={toggleFollow} title="La cámara acompaña a la ficha mientras avanza">Seguir ficha</button>
           </span>
-          <select className="hud-btn" value={scenery} onChange={(e) => chooseRoom(e.target.value)} aria-label="Habitación 3D">
-            {ROOM_OPTIONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
-          </select>
           <button className="hud-btn" onClick={() => setPlayersOpen(true)}>Jugadores</button>
           <button className="hud-btn" aria-pressed={drawer === 'props'} onClick={() => setDrawer(drawer === 'props' ? null : 'props')}>Propiedades{myProps.length ? ` (${myProps.length})` : ''}</button>
           <MusicDock />

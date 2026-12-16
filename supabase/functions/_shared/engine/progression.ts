@@ -2,6 +2,7 @@
 // Todo son PROPUESTAS de diseño con números en una sola tabla (hay que balancearlas con partidas reales).
 import type { Config, GameState, Stats } from './types.ts';
 import { netWorth } from './reducer.ts';
+import { COSMETIC_ITEMS } from './cosmetics.ts';
 
 /* ───────── Rangos ───────── */
 export const RANKS = [
@@ -171,11 +172,14 @@ export function achievementsFor(p: MatchPlayer, win: boolean, streak: number, ow
 
 /* ───────── Tienda (solo cosméticos; moneda virtual del juego, sin dinero real) ───────── */
 /** Solo se listan cosméticos que tienen un efecto real en la app (los dados, estelas, fondos y diseños de carta se quitaron hasta implementarlos). */
-export type ItemType = 'tokenColor' | 'winFx' | 'frame' | 'avatar' | 'title' | 'emote';
-export interface ShopItem { id: string; type: ItemType; name: string; price: number; rarity: 'common' | 'rare' | 'epic' | 'legendary'; value?: string; free?: boolean }
+export type ItemType = 'tokenColor' | 'winFx' | 'frame' | 'avatar' | 'title' | 'emote' | 'piece' | 'trail' | 'rollSound' | 'emotePack';
+/** Moneda con la que se paga un objeto: monedas 🪙 (básicos) o diamantes 💎 (premium). Ninguna se compra con dinero real. */
+export type Currency = 'coins' | 'diamonds';
+export interface ShopItem { id: string; type: ItemType; name: string; price: number; rarity: 'common' | 'rare' | 'epic' | 'legendary'; value?: string; free?: boolean; currency?: Currency }
+export const currencyOf = (it: ShopItem): Currency => it.currency ?? 'coins';
 const R = { common: 80, rare: 220, epic: 500, legendary: 1200 } as const;
 const it = (id: string, type: ItemType, name: string, rarity: ShopItem['rarity'], value?: string, free = false): ShopItem => ({ id, type, name, rarity, value, price: free ? 0 : R[rarity], free });
-export const SHOP: ShopItem[] = [
+const BASIC: ShopItem[] = [
   it('av_hat', 'avatar', 'Sombrero', 'common', '🎩', true), it('av_dog', 'avatar', 'Perro', 'common', '🐶', true), it('av_car', 'avatar', 'Auto', 'common', '🚗', true),
   it('av_ship', 'avatar', 'Barco', 'common', '⛵', true), it('av_cat', 'avatar', 'Gato', 'common', '🐱', true), it('av_rocket', 'avatar', 'Cohete', 'rare', '🚀'),
   it('av_crown', 'avatar', 'Corona', 'rare', '👑'), it('av_diamond', 'avatar', 'Diamante', 'epic', '💎'), it('av_dragon', 'avatar', 'Dragón', 'epic', '🐉'), it('av_alien', 'avatar', 'Alienígena', 'legendary', '👽'),
@@ -189,9 +193,24 @@ export const SHOP: ShopItem[] = [
   it('em_gg', 'emote', 'GG', 'common', 'GG', true), it('em_wow', 'emote', '¡Wow!', 'common', '😮', true), it('em_laugh', 'emote', 'Risa', 'common', '😂', true), it('em_cry', 'emote', 'Llanto', 'common', '😢', true),
   it('em_fire', 'emote', 'Fuego', 'rare', '🔥'), it('em_money', 'emote', 'Dinero', 'rare', '🤑'), it('em_crown', 'emote', 'Corona', 'epic', '👑'),
 ];
+/** Catálogo completo: básicos (monedas) + premium (diamantes, en cosmetics.ts). */
+export const SHOP: ShopItem[] = [...BASIC, ...COSMETIC_ITEMS];
 export const shopItem = (id: string) => SHOP.find((x) => x.id === id);
 export const FREE_ITEMS = SHOP.filter((x) => x.free).map((x) => x.id);
-export const DEFAULT_EQUIP: Record<string, string> = { avatar: 'av_hat', frame: 'fr_none', title: 'ti_rookie', tokenColor: 'tc_red', winFx: 'wf_conf', emote: 'em_gg' };
+export const DEFAULT_EQUIP: Record<string, string> = { avatar: 'av_hat', frame: 'fr_none', title: 'ti_rookie', tokenColor: 'tc_red', winFx: 'wf_conf', emote: 'em_gg', trail: 'tr_none', rollSound: 'rs_none' };
+
+/* ───────── Diamantes 💎 ───────── */
+/** Cuánto se gana jugando. PROPUESTA de balance (con ~4 partidas al día y 2 victorias salen ≈25 💎/día: un objeto común en ~4 días, uno raro en ~10,
+ *  uno épico en ~24 y uno legendario en ~48). Se aplican los mismos filtros que a las monedas: partida válida (≥2 humanos y duración mínima), sin abandonar y sin pasar el tope casual. */
+export const DIAMOND_CONFIG = { game: 2, win: 5, firstWinOfDay: 5, daily: 3, weekly: 15, achievement: 15,
+  season: { iron: 10, bronze: 20, silver: 40, gold: 70, platinum: 110, diamond: 160, master: 230, grandmaster: 320, tycoon: 450 } as Record<string, number>,
+  /** Máximo que el staff puede regalar de una sola vez. */
+  staffMax: 5000 } as const;
+/** Diamantes de una partida para un jugador (0 si abandonó o ya pasó el tope casual). */
+export function diamondsForMatch(o: { abandoned: boolean; capped: boolean; win: boolean; firstWin: boolean }): number {
+  if (o.abandoned || o.capped) return 0;
+  return DIAMOND_CONFIG.game + (o.win ? DIAMOND_CONFIG.win : 0) + (o.firstWin ? DIAMOND_CONFIG.firstWinOfDay : 0);
+}
 
 /* ───────── Temporadas ───────── */
 export const SEASON_CONFIG = { days: 60, resetKeep: 0.6, resetBase: 1000, rewards: { iron: 100, bronze: 150, silver: 250, gold: 400, platinum: 600, diamond: 800, master: 1100, grandmaster: 1500, tycoon: 2000 } as Record<RankId, number> };

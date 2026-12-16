@@ -1,12 +1,12 @@
 import type { NormSpec } from './gltfLoader';
-import { PIECES, pieceAssignments, pieceName, type PieceId } from '@engine/index.ts';
+import { FREE_PIECES, PIECES, pieceAssignments, pieceName, isPremiumPiece, type FreePieceId, type PieceId } from '@engine/index.ts';
 
 /** Largo de una ficha sola en su casilla (unidades del tablero; una casilla mide ~119). */
 export const VEHICLE_LENGTH = 74;
 
 /** Cómo colocar cada .glb: `yaw` gira el modelo para que su frente quede apuntando a +X (comprobado con renders),
  *  `fit` fija su tamaño. Los nombres y la lista de piezas válidas están en el motor (pieces.ts), compartidos con el servidor. */
-const SPECS: Record<PieceId, Pick<NormSpec, 'yaw' | 'fit' | 'trim'>> = {
+const SPECS: Record<FreePieceId, Pick<NormSpec, 'yaw' | 'fit' | 'trim'>> = {
   payaso: { yaw: Math.PI / 2, fit: { axis: 'horizontal', size: VEHICLE_LENGTH }, trim: 0.001 },
   clasico: { yaw: 0, fit: { axis: 'horizontal', size: VEHICLE_LENGTH }, trim: 0.001 },
   deportivo: { yaw: -Math.PI / 2, fit: { axis: 'horizontal', size: VEHICLE_LENGTH }, trim: 0.001 },
@@ -20,7 +20,11 @@ const SPECS: Record<PieceId, Pick<NormSpec, 'yaw' | 'fit' | 'trim'>> = {
   caballo: { yaw: Math.PI / 2, fit: { axis: 'max', size: 80 } },
 };
 
-export const VEHICLES = PIECES.map((p) => ({ id: p.id, name: p.name, ...SPECS[p.id] }));
-export const vehicleById = (id: PieceId) => VEHICLES.find((v) => v.id === id)!;
-export { pieceAssignments, pieceName };
+/** Solo las fichas gratuitas son modelos .glb; las premium se construyen por código (premiumPieces.ts). */
+export const VEHICLES = FREE_PIECES.map((p) => ({ id: p.id, name: p.name, ...SPECS[p.id] }));
+export const vehicleById = (id: FreePieceId) => VEHICLES.find((v) => v.id === id)!;
+export { pieceAssignments, pieceName, isPremiumPiece, PIECES };
+export type { PieceId };
+/** Miniaturas cuyos colores pueden recorrer el arcoíris con CSS (la corona y el taco son de oro/tortilla: esos colores no cambian). */
+export const rgbThumb = (id: string) => isPremiumPiece(id) && id !== 'crown' && id !== 'taco';
 export const thumbUrl = (id: string) => `${import.meta.env.BASE_URL}pieces/${id}.png`;

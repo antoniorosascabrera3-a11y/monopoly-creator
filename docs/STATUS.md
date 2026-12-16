@@ -35,7 +35,7 @@ No tengo acceso a tu proyecto de Supabase desde aquí, así que esto está sin p
 - Sin verificar: GPU y móviles reales, partida real con Supabase, animación de dados en hardware real.
 
 ## Habitaciones 3D, HUD y cámara (actualización)
-- **Escenarios**: `Estudio minimalista` (ligero, respaldo) y `Comedor moderno` (`public/models/room1.glb`, ≈0,6 MB). Selector en el HUD, se guarda en `localStorage` (`mc.room3d`). En celulares el valor inicial es el estudio.
+- **Escenarios**: `Estudio minimalista` (ligero, respaldo) y `Comedor moderno` (`public/models/room1.glb`, ≈0,6 MB). El mapa se elige antes de iniciar (sala de espera o Ajustes, `SceneryPicker`) y se guarda en `localStorage` (`mc.room3d`); dentro de la partida ya no se cambia. En celulares el valor inicial es el estudio.
 - **Mesa automática** (`src/utils/rooms3d.ts`): recorre la jerarquía, busca superficies horizontales a 55–100 cm del suelo, elige la mayor/más central (prefiere nombres `table|mesa`), calcula su caja y escala/posiciona TODA la habitación para que el tablero (1500 u) quede centrado con su base en `y = 0 = cara superior de la mesa`. El tablero mide 88 % del lado corto de la mesa (0,45–1,2 m).
 - **Limpieza por habitación**: mapa `ROOMS` (`hideNames`, `hideIndexes`, `keepNames`) + regla automática para adornos sobre la mesa (`pot|plant|maceta|vase|flower…`).
 - **Cámara**: límites de OrbitControls y caja de la habitación (no atraviesa paredes); botones Cenital / Angular / Seguir ficha; la cámara acompaña a la ficha casilla a casilla y vuelve a la vista general; arrastrar toma el control manual.
@@ -66,3 +66,9 @@ Cuentas, perfil, tienda, misiones, ranking/competitivo, amigos, chat/emotes, bot
 
 ## Roles visuales (admin) · 2026-12-16
 Migración `20261217000000_admin_roles.sql`: `display_role`/`name_color` protegidos (sin escritura desde el cliente + trigger), funciones de lectura actualizadas (get_profiles, search_users, public_profile, list_friends, recent_players, leaderboard, list_public_rooms). UI: `components/AdminName.tsx` (nombre degradado, corona, insignia, marco, aviso de entrada), resplandor rojo 3D en `scene3d.ts`. El rango competitivo no depende del rol.
+
+## Diamantes, fichas RGB, estelas, victoria, emoticones y canciones · 2026-12-16
+- **Terminado y probado aquí:** catálogo y servidor (PGlite), 14 fichas premium procedurales con color RGB (arcoíris o fijo), 8 estelas, 13 efectos de victoria (los ve todo el mundo), 4 paquetes de 8 emoticones animados, 14 canciones originales sintetizadas que suenan al tirar los dados, Tienda nueva con vistas previas en vivo, billetera 💎, historial y regalo de 💎 para el staff. 64 pruebas nuevas (`visuals`, `songs`) y verificación visual en navegador de pruebas.
+- **Despliegue:** migraciones `20261221000000_room_piece_flag.sql` y `20261222000000_diamonds.sql` (en ese orden); redesplegar la Edge Function `api` (`npx supabase functions deploy api --no-verify-jwt`); `npm install` (nueva devDependency `@electric-sql/pglite` para las pruebas SQL).
+- **Sin verificar:** Supabase real (el sandbox no llega a él) y dos dispositivos reales; **el audio no se pudo escuchar** (solo se midió: duración, volumen, silencios, tempo coincide con el BPM anunciado, huellas espectrales distintas); rendimiento en celulares (solo render por software); el balance de ganancias de 💎 es una propuesta.
+- **Fuera de alcance a propósito:** compras con dinero real (se pedirán más adelante).

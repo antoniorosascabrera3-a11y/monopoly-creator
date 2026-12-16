@@ -5,7 +5,7 @@ import { shopItem } from '@engine/index.ts';
 
 export interface Profile {
   id: string; username: string | null; avatar: string; frame: string; title: string; equipped: Record<string, string>;
-  xp: number; coins: number; rating: number; peak_rating: number; games: number; wins: number; ranked_games: number; ranked_wins: number;
+  xp: number; coins: number; diamonds?: number; rating: number; peak_rating: number; games: number; wins: number; ranked_games: number; ranked_wins: number;
   streak: number; best_streak: number; totals: Record<string, number>; created_at: string;
   /** Rol visual (solo lectura; lo define Supabase). No afecta al rango competitivo. */
   display_role?: 'player' | 'admin' | null; name_color?: string | null;
@@ -14,7 +14,7 @@ export interface MissionRow { mission_id: string; period_key: string; progress: 
 export interface MeData {
   profile: Profile; missions: MissionRow[]; achievements: { achievement_id: string; unlocked_at: string }[]; inventory: string[];
   season: { id: number; starts_at?: string; ends_at?: string }; seasonHistory: { season: number; final_rating: number; rank_id: string; wins: number; games: number }[];
-  seasonRewards: { season: number; rank: string; coins: number }[];
+  seasonRewards: { season: number; rank: string; coins: number; diamonds?: number }[];
 }
 export const loadMe = () => api<MeData>({ op: 'me' });
 

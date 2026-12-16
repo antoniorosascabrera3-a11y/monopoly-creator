@@ -41,6 +41,7 @@ export default function App() {
   const [view, setView] = useState<View>(initial ? { name: 'join', code: initial } : { name: 'menu' });
 
   useEffect(() => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, [theme]);
+  useEffect(() => { document.documentElement.dataset.anim = anim === 0 ? '0' : '1'; }, [anim]); // las miniaturas RGB solo cambian de color si las animaciones están activas
   useEffect(() => {
     ensureUser().then(async (u) => {
       setUid(u.id); setGuest(!!u.is_anonymous); setEmail(u.email ?? null);

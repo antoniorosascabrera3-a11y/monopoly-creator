@@ -3,7 +3,8 @@ import { supabase } from './supabase';
 import type { Config, GameState } from '@engine/index.ts';
 
 export interface Room { max_players?: number; id: string; code: string; host: string; name?: string | null; is_public?: boolean; ranked?: boolean; mode?: string; bots?: unknown[]; next_room?: string | null; status: 'lobby' | 'playing' | 'finished'; config: Config }
-export interface RP { room_id: string; user_id: string; name: string; token: string; color: string; joined_at: string }
+/** `token_set`: false = la ficha se le asignó sola al entrar; true = la eligió él mismo (undefined: falta la migración, se trata como elegida). */
+export interface RP { room_id: string; user_id: string; name: string; token: string; color: string; joined_at: string; token_set?: boolean }
 
 export function useRoom(roomId: string, uid: string) {
   const [room, setRoom] = useState<Room | null>(null);
