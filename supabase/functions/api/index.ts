@@ -4,7 +4,7 @@ import { admin, Fail, must, rng, UUID } from './lib.ts';
 import { finalizeIfOver, progressOps } from './progress.ts';
 import { socialOps } from './social.ts';
 import { moderationOps, assertNotBanned, cleanText } from './moderation.ts';
-import { applyAction, applyTimeout, classicConfig, createGame, modeConfig, sanitizeConfig, PIECES, pieceToken, pieceOfToken, TIMER_CONFIG, type Action } from '../_shared/engine/index.ts';
+import { applyAction, applyTimeout, classicConfig, createGame, modeConfig, sanitizeConfig, maxPlayersFor, PIECES, pieceToken, pieceOfToken, TIMER_CONFIG, type Action } from '../_shared/engine/index.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -15,7 +15,8 @@ const cors = {
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b && typeof b === 'object' ? { ...(b as object), now: Date.now() } : b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 
 const TOKENS = PIECES.map((p) => pieceToken(p.id)); // por defecto cada jugador recibe una pieza 3D libre
-const MAX_PLAYERS = 8;
+/** Capacidad de la sala: la elegida al crearla, sin pasar del tope del tablero. */
+const capOf = (room: { max_players?: number | null; config: { board: unknown[] } }) => Math.min(room.max_players ?? 8, maxPlayersFor(room.config.board.length));
 const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2', '#db2777', '#475569'];
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const ACTIONS = ['roll', 'buy', 'decline', 'bid', 'pass', 'build', 'sell', 'mortgage', 'unmortgage', 'payFine', 'useCard', 'payDebt', 'bankrupt', 'endTurn', 'resign', 'propose', 'useSpecial', 'counterTrade', 'acceptTrade', 'rejectTrade', 'cancelTrade'];
@@ -54,8 +55,9 @@ async function handle(uid: string, b: any) {
       const mode = typeof b.mode === 'string' && /^[a-z]{3,12}$/.test(b.mode) ? b.mode : 'classic';
       let config = b.config ? sanitizeConfig(b.config) : classicConfig();
       if (mode !== 'custom' && mode !== 'classic') config = sanitizeConfig(modeConfig(mode as never, config));
+      const cap = maxPlayersFor(config.board.length); const maxPlayers = Math.max(2, Math.min(cap, Math.floor(Number(b.maxPlayers)) || cap));
       for (let i = 0; i < 8; i++) {
-        const { data, error } = await admin.from('rooms').insert({ code: code(), host: uid, config, mode, is_public: b.isPublic === true, name: cleanRoomName(b.roomName, name) }).select('id, code').single();
+        const { data, error } = await admin.from('rooms').insert({ code: code(), host: uid, config, mode, max_players: maxPlayers, is_public: b.isPublic === true, name: cleanRoomName(b.roomName, name) }).select('id, code').single();
         if (error) { if (error.code === '23505') continue; throw new Fail('No se pudo crear la sala'); }
         await admin.from('room_players').insert({ room_id: data.id, user_id: uid, name, token: TOKENS[0], color: COLORS[0] });
         return { roomId: data.id, code: data.code };
@@ -72,7 +74,7 @@ async function handle(uid: string, b: any) {
       if (list.some((m) => m.user_id === uid)) return { roomId: room!.id, code: c }; // reconexión
       must(room!.status === 'lobby', 'La partida ya empezó');
       must(!room!.ranked, 'Las partidas clasificatorias solo se entran por la cola', 403);
-      must(list.length + (room!.bots?.length ?? 0) < MAX_PLAYERS, `La sala está llena (máximo ${MAX_PLAYERS} jugadores)`);
+      const cap = capOf(room!); must(list.length + (room!.bots?.length ?? 0) < cap, `La sala está llena (máximo ${cap} jugadores)`);
       const name = cleanName(b.name);
       const token = TOKENS.find((t) => !list.some((m) => m.token === t)) ?? TOKENS[0];
       const color = COLORS.find((x) => !list.some((m) => m.color === x)) ?? COLORS[0];
@@ -123,7 +125,7 @@ async function handle(uid: string, b: any) {
     case 'addBot': {
       const room = await getRoom(b.roomId); must(room.host === uid, 'Solo el anfitrión', 403); must(room.status === 'lobby', 'La partida ya empezó'); must(!room.ranked, 'No hay bots en clasificatorias');
       const level = ['easy', 'normal', 'hard'].includes(b.level) ? b.level : 'normal';
-      const list = await members(room.id); const bots = [...(room.bots ?? [])]; must(list.length + bots.length < MAX_PLAYERS, 'La sala está llena');
+      const list = await members(room.id); const bots = [...(room.bots ?? [])]; must(list.length + bots.length < capOf(room), 'La sala está llena');
       const n = bots.length + 1; const used = new Set([...list.map((m) => m.token), ...bots.map((x: { token: string }) => x.token)]);
       const usedC = new Set([...list.map((m) => m.color), ...bots.map((x: { color: string }) => x.color)]);
       bots.push({ id: `bot-${crypto.randomUUID().slice(0, 8)}`, name: `Bot ${n} (${level === 'easy' ? 'fácil' : level === 'hard' ? 'difícil' : 'normal'})`, token: TOKENS.find((t) => !used.has(t)) ?? TOKENS[0], color: COLORS.find((c) => !usedC.has(c)) ?? COLORS[0], level });

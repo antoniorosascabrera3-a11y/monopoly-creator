@@ -4,6 +4,9 @@ import { classicConfig, extendedBoard, upTile } from './defaults.ts';
 /* Mapas temáticos de 48 casillas (tablero ampliado). Los nombres de abajo están indexados con el tablero clásico
    de 40 casillas; `upTile` los lleva al ampliado, y las 8 casillas nuevas se nombran en EXTRA_*. */
 
+/** Máximo de jugadores según el tablero: los de 48 casillas son más pesados y se limitan a 6. */
+export const maxPlayersFor = (boardLen: number) => (boardLen > 40 ? 6 : 8);
+
 export type ThemeId = 'metro' | 'mexico';
 export const THEMES: Record<ThemeId, { name: string; desc: string }> = {
   metro: { name: 'Metro de la CDMX', desc: '48 casillas: estaciones agrupadas por línea, con sus colores.' },

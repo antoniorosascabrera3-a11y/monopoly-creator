@@ -174,7 +174,7 @@ function eliminate(s: GameState, pid: string, creditor: string | null) {
   p.money = 0; p.jailCards = 0; p.specials = []; p.potLeft = 0; p.doubleRent = false; p.rollMod = null; p.loan = null; p.mirror = false; p.frozen = false;
   for (const [k, o] of Object.entries(s.props)) {
     if (o.owner !== pid) continue;
-    if (creditor) s.props[+k] = { owner: creditor, houses: 0, mortgaged: o.mortgaged };
+    if (creditor) s.props[+k] = { owner: creditor, houses: o.houses, mortgaged: o.mortgaged }; // el acreedor recibe también las casas
     else delete s.props[+k];
   }
   if (s.trade && (s.trade.from === pid || s.trade.to === pid)) s.trade = null;
@@ -464,7 +464,8 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
     }
     case 'resign': {
       need(s.phase !== 'auction', 'No puedes abandonar durante una subasta');
-      (s.left ??= []).push(actor); eliminate(s, actor, null);
+      const owed = s.debt && s.debt.payer === actor ? s.debt.creditor : null; // si debía dinero a un rival, él se queda con todo
+      (s.left ??= []).push(actor); eliminate(s, actor, owed);
       if (s.phase !== 'over' && isTurn) { s.debt = null; advance(s, cfg, rng); }
       return done(s);
     }
@@ -768,8 +769,9 @@ function idlePolicy(s: GameState, cfg: Config, rng: Rng, p: Player) {
   if (cfg.rules.mode !== 'competitive' && cfg.rules.botReplace) { p.bot = 'normal'; p.replaced = true; p.idle = 0; log(s, `${p.name} estuvo ausente: un bot toma su lugar.`); return; }
   log(s, `${p.name} estuvo ausente ${IDLE_LIMIT} turnos y abandona la partida.`); (s.left ??= []).push(p.id);
   const wasTurn = s.players[s.turn].id === p.id;
+  const owed = s.debt && s.debt.payer === p.id ? s.debt.creditor : null;
   s.auction = null; s.trade = null; s.debt = null;
-  eliminate(s, p.id, null);
+  eliminate(s, p.id, owed);
   if (s.phase !== 'over' && wasTurn) { s.phase = 'end'; advance(s, cfg, rng); }
   s.seq++;
 }

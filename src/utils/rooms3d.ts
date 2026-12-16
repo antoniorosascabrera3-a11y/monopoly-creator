@@ -55,6 +55,19 @@ export const ROOMS: RoomDef[] = [
     autoClean: true, maxPolarDeg: 70, maxCamHeightM: 3.4, maxCamRadiusM: 2.7,
     env: 0.9, hemi: 0.9, sun: 0.9, background: '#d8dde0',
   },
+  // ── Habitaciones adicionales. `tableOverride` fija la zona donde va el tablero (y de la superficie, centro y tamaño, en metros del modelo). ──
+  { id: 'room2', label: 'Sala de juegos', file: 'room2', unitsPerMeter: 1, autoClean: true, boardMeters: 1.0, maxPolarDeg: 72, maxCamHeightM: 3.2, maxCamRadiusM: 3.2,
+    tableOverride: { topY: 0.35, cx: -1.98, cz: -3.115, w: 1.91, d: 1.15 }, env: 0.9, hemi: 0.9, sun: 0.9, background: '#d8d4cc' },
+  { id: 'room3', label: 'Dormitorio', file: 'room3', unitsPerMeter: 1, autoClean: true, boardMeters: 0.6, maxPolarDeg: 72, maxCamHeightM: 2.2, maxCamRadiusM: 2.0,
+    tableOverride: { topY: 0.43, cx: -0.725, cz: 0.715, w: 0.47, d: 1.19 }, interior: { minX: -2.4, maxX: 1.8, minZ: -3.3, maxZ: 4.1, floorY: 0, ceilY: 2.9 }, env: 0.9, hemi: 0.9, sun: 0.9, background: '#d8dde0' },
+  { id: 'room4', label: 'Cuarto al atardecer', file: 'room4', unitsPerMeter: 1, autoClean: true, boardMeters: 0.56, maxPolarDeg: 72, maxCamHeightM: 2.4, maxCamRadiusM: 2.4,
+    tableOverride: { topY: 0.46, cx: 0.08, cz: 0.415, w: 0.96, d: 0.73 }, env: 0.9, hemi: 0.9, sun: 0.9, background: '#e4cdb5' },
+  { id: 'room5', label: 'Interior moderno', file: 'room5', unitsPerMeter: 2, autoClean: true, boardMeters: 0.8, maxPolarDeg: 72, maxCamHeightM: 3.4, maxCamRadiusM: 3.0,
+    tableOverride: { topY: 1.62, cx: 3.64, cz: 0.11, w: 1.7, d: 3.8 }, env: 0.9, hemi: 0.9, sun: 0.9, background: '#d8dde0' },
+  { id: 'room6', label: 'Sala de interrogatorio', file: 'room6', unitsPerMeter: 100, tableNames: /table/i, autoClean: true, maxPolarDeg: 72, maxCamHeightM: 2.4, maxCamRadiusM: 2.4,
+    env: 0.9, hemi: 0.9, sun: 0.9, background: '#1c1c1e' },
+  { id: 'room7', label: 'Habitación futurista', file: 'room7', unitsPerMeter: 1, autoClean: true, boardMeters: 0.7, maxPolarDeg: 72, maxCamHeightM: 2.5, maxCamRadiusM: 2.4,
+    tableOverride: { topY: 0.85, cx: 0.09, cz: -0.29, w: 0.8, d: 1.34 }, env: 0.9, hemi: 0.9, sun: 0.9, background: '#101820' },
 ];
 export const roomById = (id: string) => ROOMS.find((r) => r.id === id) ?? null;
 

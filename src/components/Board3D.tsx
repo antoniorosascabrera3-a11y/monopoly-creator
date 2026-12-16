@@ -13,7 +13,7 @@ export interface Board3DProps {
   quality?: 'auto' | 'high' | 'low';
   /** Órdenes de cámara: `n` cambia en cada pulsación para repetir la misma vista. */
   viewCmd: { preset: ViewPreset; n: number } | null;
-  focusCmd: { id: string; n: number } | null;
+  focusCmd: { id?: string; tile?: number; release?: boolean; n: number } | null;
   onTile: (tile: number) => void;
   /** Dados y fichas terminaron de moverse para esa tirada (se usa para abrir la compra solo al aterrizar). */
   onSettled: (rollKey: string) => void;
@@ -59,7 +59,7 @@ export default function Board3D({ state, cfg, rollKey, dark, room, follow, quali
   useEffect(() => { sceneRef.current?.setRoom(room); }, [room, attempt]);
   useEffect(() => { sceneRef.current?.setFollow(follow); }, [follow, attempt]);
   useEffect(() => { if (viewCmd) sceneRef.current?.setView(viewCmd.preset); }, [viewCmd]);
-  useEffect(() => { if (focusCmd) sceneRef.current?.focusPlayer(focusCmd.id); }, [focusCmd]);
+  useEffect(() => { if (!focusCmd) return; const sc = sceneRef.current; if (focusCmd.release) sc?.releaseFocus(); else if (focusCmd.tile !== undefined) sc?.focusTile(focusCmd.tile); else if (focusCmd.id) sc?.focusPlayer(focusCmd.id); }, [focusCmd]);
 
   const chip = { background: 'color-mix(in srgb, var(--panel) 90%, transparent)', border: '1px solid var(--line)', color: 'var(--ink)' } as const;
 

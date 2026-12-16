@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Bot, X } from 'lucide-react';
-import { SHOP } from '@engine/index.ts';
+import { SHOP, maxPlayersFor } from '@engine/index.ts';
 import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { useRoom, type Room as RoomT, type RP } from '../lib/useRoom';
-import { MAX_PLAYERS, PRESET_COLORS, loadTokens, type SavedToken } from '../lib/tokens';
+import { PRESET_COLORS, loadTokens, type SavedToken } from '../lib/tokens';
 import { imageToToken } from '../lib/img';
 import { TokenIcon } from '../components/ui';
 import { PIECES, pieceAssignments, pieceName, pieceOfToken, pieceToken } from '@engine/index.ts';
@@ -37,6 +37,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
   const canMod = useCanModerate();
   const bots = (room.bots ?? []) as { id: string; name: string; token: string; color: string; level: string }[];
   const total = players.length + bots.length;
+  const maxP = Math.min(room.max_players ?? 8, maxPlayersFor(room.config.board.length));
   const ownedColors = SHOP.filter((i) => i.type === 'tokenColor' && (prof?.inventory ?? []).includes(i.id)).map((i) => i.value!).filter((c) => !PRESET_COLORS.includes(c));
   const botOp = async (body: Record<string, unknown>) => { try { await api({ roomId: room.id, ...body }); await reload(); } catch (e) { toast(msg(e), 'err'); } };
 
@@ -59,7 +60,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="panel p-4">
-          <h2 className="display mb-2 text-lg">Jugadores ({total}/{MAX_PLAYERS})</h2>
+          <h2 className="display mb-2 text-lg">Jugadores ({total}/{maxP})</h2>
           <ul className="space-y-2">
             {players.map((p) => (
               <li key={p.user_id} className="flex items-center gap-2">
@@ -71,7 +72,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
             ))}
             {bots.map((b) => <li key={b.id} className="flex items-center gap-2"><TokenIcon token={b.token} color={b.color} size={34} /><span className="min-w-0 flex-1"><span className="block truncate font-semibold"><Bot size={13} className="mr-1 inline" />{b.name}</span><span className="muted block text-xs">Bot controlado por el servidor</span></span>{isHost && <button className="btn !p-1.5" aria-label="Quitar bot" onClick={() => botOp({ op: 'removeBot', botId: b.id })}><X size={14} /></button>}</li>)}
           </ul>
-          {isHost && !room.ranked && <div className="mt-3 space-y-2 border-t pt-3" style={{ borderColor: 'var(--line)' }}><div className="flex flex-wrap items-center gap-1.5"><span className="text-xs font-bold">Añadir bot:</span>{(['easy', 'normal', 'hard'] as const).map((l) => <button key={l} className="btn !py-1 text-xs" disabled={total >= 6} onClick={() => botOp({ op: 'addBot', level: l })}>{l === 'easy' ? 'Fácil' : l === 'normal' ? 'Normal' : 'Difícil'}</button>)}</div><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!r.botReplace} onChange={(e) => botOp({ op: 'setBotReplace', value: e.target.checked })} />Reemplazar por un bot a quien se ausente (3 turnos sin actuar)</label><p className="muted text-[11px]">Los bots son jugadores automáticos, siempre identificados. Las partidas con bots no dan puntos competitivos.</p></div>}
+          {isHost && !room.ranked && <div className="mt-3 space-y-2 border-t pt-3" style={{ borderColor: 'var(--line)' }}><div className="flex flex-wrap items-center gap-1.5"><span className="text-xs font-bold">Añadir bot:</span>{(['easy', 'normal', 'hard'] as const).map((l) => <button key={l} className="btn !py-1 text-xs" disabled={total >= maxP} onClick={() => botOp({ op: 'addBot', level: l })}>{l === 'easy' ? 'Fácil' : l === 'normal' ? 'Normal' : 'Difícil'}</button>)}</div><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!r.botReplace} onChange={(e) => botOp({ op: 'setBotReplace', value: e.target.checked })} />Reemplazar por un bot a quien se ausente (3 turnos sin actuar)</label><p className="muted text-[11px]">Los bots son jugadores automáticos, siempre identificados. Las partidas con bots no dan puntos competitivos.</p></div>}
           <p className="muted mt-3 text-xs">Dinero inicial ${r.startMoney} · Salida ${r.goSalary} · {r.auctions ? 'con' : 'sin'} subastas · {r.mortgages ? 'con' : 'sin'} hipotecas{r.maxTurns ? ` · máx. ${r.maxTurns} rondas` : ''} · lanzar {r.rollSeconds ? `${r.rollSeconds} s` : 'sin límite'} · gestionar {r.manageSeconds ? `${r.manageSeconds} s` : 'sin límite'}{r.specialCards ? ' · cartas especiales' : ''}</p>
         </div>
 

@@ -21,6 +21,13 @@ const JOBS = [
   // Habitaciones (escenarios). Comedor: se quitan maceta y planta del propio archivo (pesan 65k triángulos y estorban en la mesa).
   { in: 'modern_dining_room.glb', out: 'room1.glb', tex: 768, texQuality: 80, dropNodes: /^(Pot|Plant)_/i },
   // El apartamento (modern_apartment_interior.glb) es una maqueta de arquitectura con losas y cristales superpuestos y sin mesa: no se usa.
+  // Habitaciones adicionales (cada una se limita a ~150 mil triángulos y texturas de 1024 px).
+  { in: 'game_room_relax.glb', out: 'room2.glb', tex: 1024, texQuality: 78, maxTris: 150000 },
+  { in: 'dormitory.glb', out: 'room3.glb', tex: 1024, texQuality: 78, maxTris: 150000 },
+  { in: 'sunset_bedroom.glb', out: 'room4.glb', tex: 1024, texQuality: 78, maxTris: 150000 },
+  { in: 'interior_20.glb', out: 'room5.glb', tex: 1024, texQuality: 78, maxTris: 150000 },
+  { in: 'interrogation_room.glb', out: 'room6.glb', tex: 1024, texQuality: 78, maxTris: 150000 },
+  { in: 'futuristic_room.glb', out: 'room7.glb', tex: 1024, texQuality: 78, maxTris: 150000 },
   // Para otra habitación: añade aquí su trabajo (in → roomN.glb) y su entrada en src/utils/rooms3d.ts y src/utils/roomList.ts.
   ...['payaso', 'clasico', 'deportivo', 'combi', 'coupe', 'futurista'].map((n) => ({ in: `${n}.glb`, out: `${n}.glb`, tex: 512, maxTris: 30000 })),
 ];

@@ -27,6 +27,7 @@ const PRESETS: Record<ViewPreset, { dist: number; polar: number; azimuth: number
 };
 const LOAD_TIMEOUT = 30000;
 const FOLLOW = { dist: 1100, polar: THREE.MathUtils.degToRad(52) };
+const TILE_FOCUS = { dist: 640, polar: THREE.MathUtils.degToRad(46) };
 const STUDIO_LIGHT = { env: 0.55, hemi: 0.55, sun: 1.15 };
 const HOP_MS = 115;
 const DICE_SIZE = 46;
@@ -89,6 +90,7 @@ export class GameScene {
   private followOn: boolean;
   private manual = false;
   private followTk: Token | null = null;
+  private followView = FOLLOW;
   private followHold = false;
   private returnAt = 0;
   private currentKey = '';
@@ -309,8 +311,16 @@ export class GameScene {
   /** Enfoca la ficha de un jugador y se queda ahí hasta que el usuario elija otra vista o tome el control. */
   focusPlayer(id: string) {
     const tk = this.tokens.get(id); if (!tk) return;
-    this.followTk = tk; this.followHold = true; this.manual = false; this.camAnim = null; this.returnAt = 0; this.requestRender();
+    this.followView = FOLLOW; this.followTk = tk; this.followHold = true; this.manual = false; this.camAnim = null; this.returnAt = 0; this.requestRender();
   }
+  /** Acerca la cámara a una casilla (para ver cómo quedan las casas al construir) y se queda ahí hasta `releaseFocus`. */
+  focusTile(i: number) {
+    const c = tileCenter(i); const v = new THREE.Vector3(c.x, BOARD_TOP_Y, c.z);
+    // el panel de construcción tapa la parte baja de la pantalla: se mira un poco hacia el lado de la cámara para que la casilla quede arriba
+    const toCam = this.camera.position.clone().sub(this.controls.target).setY(0); if (toCam.lengthSq() > 1) v.addScaledVector(toCam.normalize(), 150);
+    this.followView = TILE_FOCUS; this.followTk = { pos: v } as unknown as Token; this.followHold = true; this.manual = false; this.camAnim = null; this.returnAt = 0; this.requestRender();
+  }
+  releaseFocus() { this.followView = FOLLOW; this.followTk = null; this.followHold = false; this.setView(this.overview); }
   private onManual = () => { this.manual = true; this.autoView = false; this.camAnim = null; this.followTk = null; this.followHold = false; this.returnAt = 0; this.opts.onManual?.(); };
   private movingToken(now: number): Token | null {
     for (const tk of this.tokens.values()) if (tk.group.visible && (tk.seg || (tk.path.length && now >= this.holdUntil))) return tk;
@@ -319,16 +329,16 @@ export class GameScene {
   private updateFollow(now: number, dt: number): boolean {
     if (this.manual) return false;
     const mv = this.followOn ? this.movingToken(now) : null;
-    if (mv) { this.followTk = mv; this.followHold = false; this.returnAt = 0; this.camAnim = null; }
+    if (mv) { this.followView = FOLLOW; this.followTk = mv; this.followHold = false; this.returnAt = 0; this.camAnim = null; }
     const tk = this.followTk; if (!tk) return false;
     const k = 1 - Math.exp(-dt * 4.5);
     const off = this.camera.position.clone().sub(this.controls.target); const sph = new THREE.Spherical().setFromVector3(off);
     const want = new THREE.Vector3(tk.pos.x, BOARD_TOP_Y + 12, tk.pos.z);
     this.controls.target.lerp(want, k);
-    sph.radius += (FOLLOW.dist - sph.radius) * k; sph.phi += (FOLLOW.polar - sph.phi) * k; sph.makeSafe();
+    const fv = this.followView; sph.radius += (fv.dist - sph.radius) * k; sph.phi += (fv.polar - sph.phi) * k; sph.makeSafe();
     this.camera.position.copy(this.controls.target).add(new THREE.Vector3().setFromSpherical(sph)); this.camera.lookAt(this.controls.target);
     if (mv) return true;
-    if (this.followHold) return this.controls.target.distanceTo(want) > 2 || Math.abs(sph.radius - FOLLOW.dist) > 6; // enfoque manual: se queda ahí
+    if (this.followHold) return this.controls.target.distanceTo(want) > 2 || Math.abs(sph.radius - fv.dist) > 6; // enfoque manual: se queda ahí
     if (!this.returnAt) this.returnAt = now + 1000; // terminó el recorrido: breve pausa y vuelve a la vista general
     if (now >= this.returnAt) { this.setView(this.overview); }
     return true;

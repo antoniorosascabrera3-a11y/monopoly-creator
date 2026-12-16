@@ -3,7 +3,7 @@ import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
 import { PlayerName } from '../components/AdminName';
-import { classicConfig, sanitizeConfig, modeConfig, themeConfig, MODES, THEMES, type Config, type Mode, type ThemeId } from '@engine/index.ts';
+import { classicConfig, sanitizeConfig, modeConfig, themeConfig, maxPlayersFor, MODES, THEMES, type Config, type Mode, type ThemeId } from '@engine/index.ts';
 import { Page, Num, Toggle } from '../components/ui';
 import { Globe, Lock, Users, RefreshCw, LogIn, Search, Play } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -26,11 +26,12 @@ export function Create() {
   const mbase = mode === 'classic' ? base : modeConfig(mode as Mode, base);
   const chosen: Config = { ...mbase, rules: { ...mbase.rules, ...(rollS !== null ? { rollSeconds: rollS } : {}), ...(manS !== null ? { manageSeconds: manS } : {}) } };
   const r = chosen.rules;
+  const cap = maxPlayersFor(chosen.board.length); const [maxP, setMaxP] = useState<number | null>(null); const players = Math.min(maxP ?? cap, cap);
 
   const create = async () => {
     if (!n.trim()) return toast('Escribe tu nombre de jugador', 'err');
     setBusy(true);
-    try { setName(n.trim()); const res = await api<{ roomId: string }>({ op: 'create', name: n.trim(), config: chosen, isPublic, roomName: roomName.trim(), mode }); setDraft(null); go({ name: 'room', roomId: res.roomId }); }
+    try { setName(n.trim()); const res = await api<{ roomId: string }>({ op: 'create', name: n.trim(), config: chosen, isPublic, roomName: roomName.trim(), mode, maxPlayers: players }); setDraft(null); go({ name: 'room', roomId: res.roomId }); }
     catch (e) { toast(msg(e), 'err'); } finally { setBusy(false); }
   };
   return (
@@ -40,13 +41,14 @@ export function Create() {
         <div>
           <label className="lbl" htmlFor="cfg">Configuración de la partida</label>
           <select id="cfg" className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="classic">Toñopoly clásico (40 casillas)</option>
-            {(Object.keys(THEMES) as ThemeId[]).map((id) => <option key={id} value={id}>Mapa: {THEMES[id].name}</option>)}
+            <option value="classic">Toñopoly clásico · 40 casillas · hasta 8 jugadores</option>
+            {(Object.keys(THEMES) as ThemeId[]).map((id) => <option key={id} value={id}>Mapa: {THEMES[id].name} · 48 casillas · hasta 6 jugadores</option>)}
             {draft && <option value="draft">Borrador: {draft.name}</option>}
             {saved.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>
-        {pick in THEMES && <p className="muted -mt-2 text-xs">{THEMES[pick as ThemeId].desc} Mismas reglas y precios que el clásico, con más casillas para partidas de hasta 8.</p>}
+        {pick in THEMES && <p className="muted -mt-2 text-xs">{THEMES[pick as ThemeId].desc} Mismas reglas que el clásico, con más casillas. Por rendimiento, los tableros de 48 casillas admiten hasta 6 jugadores.</p>}
+        <div><label className="lbl" htmlFor="np">¿Cuántos jugadores van a jugar? (máx. {cap} en este tablero)</label><select id="np" className="field" value={players} onChange={(e) => setMaxP(Number(e.target.value))}>{Array.from({ length: cap - 1 }, (_, i) => i + 2).map((n2) => <option key={n2} value={n2}>{n2} jugadores</option>)}</select></div>
         <div><label className="lbl" htmlFor="md">Modalidad</label><select id="md" className="field" value={mode} onChange={(e) => setMode(e.target.value)}>{(Object.keys(MODES) as (keyof typeof MODES)[]).filter((k) => k !== 'competitive' && k !== 'custom').map((k) => <option key={k} value={k}>{MODES[k].name}</option>)}</select><p className="muted mt-1 text-xs">{MODES[mode as keyof typeof MODES]?.text}{mode !== 'classic' ? ' Reemplaza las reglas correspondientes de la configuración elegida.' : ''}</p></div>
         <div><label className="lbl" htmlFor="rn">Nombre de la sala</label><input id="rn" className="field" maxLength={30} placeholder={`Sala de ${n || 'tu nombre'}`} value={roomName} onChange={(e) => setRoomName(e.target.value)} /></div>
         <div>

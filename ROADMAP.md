@@ -67,3 +67,15 @@ Convención: ✅ hecho y probado · 🟡 hecho parcialmente · ⬜ pendiente. Na
 - [x] Dos mapas: Metro de la CDMX (grupos por línea) y Zonas de México; mismas reglas y precios, 4 grupos nuevos.
 - [x] Tablero dibujado más oscuro y mate, íconos grandes por casilla, fotos opcionales en public/tiles/.
 - [x] Selector de mapa al crear sala; tablero 2D adaptado.
+
+## Etapa: reglas, capacidad e interfaz
+- [x] Bancarrota/abandono: el acreedor recibe propiedades, casas e hipotecas; abandono sin deuda devuelve al banco.
+- [x] Cárcel: panel grande (tirar/pagar/carta), 3.er intento obliga a pagar la fianza y salir.
+- [x] Capacidad de sala elegible al crear (máx. 8; 6 en tableros de 48 casillas) y visible en el selector y el lobby.
+- [x] Panel Jugadores (qué tiene cada uno) y panel Construir con cámara a la propiedad; solo grupos completos.
+- [x] Dar rangos desde el menú de moderación dentro de la sala.
+
+## Etapa: 6 salas 3D nuevas
+- [x] Salas 2–7 (sala de juegos, dormitorio, cuarto al atardecer, interior moderno, interrogatorio, habitación futurista) optimizadas (webp + meshopt) en public/models/.
+- [x] Zona del tablero por sala: mesas bajas (juegos), mesita de centro (dormitorio), mesa de nube (atardecer), mesa de comedor (interior), mesa de madera (interrogatorio), OfficeTable (futurista).
+- [x] Selector de sala en la partida; la última elección se recuerda en el navegador.

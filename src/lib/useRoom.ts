@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './supabase';
 import type { Config, GameState } from '@engine/index.ts';
 
-export interface Room { id: string; code: string; host: string; name?: string | null; is_public?: boolean; ranked?: boolean; mode?: string; bots?: unknown[]; next_room?: string | null; status: 'lobby' | 'playing' | 'finished'; config: Config }
+export interface Room { max_players?: number; id: string; code: string; host: string; name?: string | null; is_public?: boolean; ranked?: boolean; mode?: string; bots?: unknown[]; next_room?: string | null; status: 'lobby' | 'playing' | 'finished'; config: Config }
 export interface RP { room_id: string; user_id: string; name: string; token: string; color: string; joined_at: string }
 
 export function useRoom(roomId: string, uid: string) {

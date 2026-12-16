@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Dices, Layers, Handshake, Coins, Flame } from 'lucide-react';
+import { Dices, Layers, Handshake, Coins, Flame, Hammer } from 'lucide-react';
 import { can, EVENT_CONFIG, netWorth, pieceAssignments, pieceName, type Action, type Config, type Fx, type GameState } from '@engine/index.ts';
 import { useApp } from '../lib/ctx';
 import { api, sendAction } from '../lib/api';
@@ -8,6 +8,8 @@ import { beep, sfx, tileSound, tokenSound, moneySfx, setAmbient, tileKindOf, typ
 import { PlayerName, AdminJoinBanner, useStaff, staffColor } from '../components/AdminName';
 import { ModMenu, useCanModerate } from '../components/ModMenu';
 import { roleDef } from '../lib/roles';
+import { BuildPanel, buildableGroups } from '../components/BuildPanel';
+import { PlayersOverview } from '../components/PlayersOverview';
 import { ChatDock } from '../components/ChatDock';
 import { Results } from '../components/Results';
 import { anchorOf, CountUp, DiceResult, MoneyFloats, type Float } from '../components/Feedback';
@@ -103,7 +105,9 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [follow, setFollow] = useState(() => store.get('mc.follow3d') !== 'off');
   const [cam, setCam] = useState<Cam>('angular');
   const [viewCmd, setViewCmd] = useState<{ preset: Cam; n: number } | null>(null);
-  const [focusCmd, setFocusCmd] = useState<{ id: string; n: number } | null>(null);
+  const [focusCmd, setFocusCmd] = useState<{ id?: string; tile?: number; release?: boolean; n: number } | null>(null);
+  const [buildAt, setBuildAt] = useState<{ tile: number | null } | null>(null);
+  const [playersOpen, setPlayersOpen] = useState(false);
   const [drawer, setDrawer] = useState<'props' | 'log' | null>(null);
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [forced, setForced] = useState<string | null>(null);
@@ -241,6 +245,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const pieceOf = (id: string) => pieceName(pieces.get(id) ?? '');
   const lastLog = state.log[state.log.length - 1];
   const au = state.auction; const debt = state.debt;
+  const buildGroups = buildableGroups(state, cfg, uid);
   const myProps = Object.entries(state.props).filter(([, o]) => o.owner === uid).map(([k, o]) => ({ i: +k, o, t: cfg.board[+k] }));
   const hint = state.phase === 'over' ? 'Partida terminada' : !myTurn ? `Turno de ${cp.name}` : state.phase === 'roll' ? (cp.inJail ? 'Estás en la cárcel: saca dobles, paga la fianza o usa tu carta' : 'Lanza los dados') : state.phase === 'buy' ? (buyReady ? '¿Compras esta propiedad?' : 'Avanzando…') : state.phase === 'end' ? 'Construye, hipoteca o termina tu turno' : state.phase === 'debt' ? 'Tienes una deuda pendiente' : '';
 
@@ -298,12 +303,29 @@ export function Game({ room, players, state, online, connected, reload }: { room
         <Dices size={18} />{me?.rollMod === 'anti' ? 'Lanzar (Antidado)' : me?.rollMod === 'double' ? 'Lanzar (Paso Doble)' : 'Lanzar dados'}<kbd className="key">ESPACIO</kbd>
       </button>
       {state.phase === 'buy' && myTurn && buyReady && <><Btn a={{ type: 'buy' }} label={`Comprar $${buyTile.price}`} cls="btn-gold" /><Btn a={{ type: 'decline' }} label={cfg.rules.auctions ? 'Subastar' : 'No comprar'} /></>}
-      {cp.inJail && myTurn && state.phase === 'roll' && <><Btn a={{ type: 'payFine' }} label={`Pagar fianza $${cfg.rules.jailFine}`} />{cp.jailCards > 0 && <Btn a={{ type: 'useCard' }} label="Usar carta de salida" />}</>}
+      {myTurn && (state.phase === 'roll' || state.phase === 'end') && buildableGroups(state, cfg, uid).length > 0 && <button className="btn" onClick={() => setBuildAt(buildAt ? null : { tile: null })} aria-pressed={!!buildAt}><Hammer size={17} />Construir</button>}
       <button className="btn" disabled={busy || !myTurn || !(state.phase === 'roll' || state.phase === 'end') || !!state.trade || state.players.filter((p) => !p.bankrupt).length < 2} onClick={() => setTradeOpen(true)}><Handshake size={17} />Negociar</button>
       <button className="btn" onClick={() => setCardsOpen(true)} aria-label={`Mis cartas (${myCards.length})`}><Layers size={17} />Mis cartas{myCards.length ? <span className="chip chip-gold !py-0">{myCards.length}</span> : null}</button>
       <Btn a={{ type: 'endTurn' }} label="Terminar turno" />
     </>
   );
+  useEffect(() => { if (buildAt && (!myTurn || state.phase === 'over')) setBuildAt(null); }, [buildAt, myTurn, state.phase]);
+  const focusTile = (i: number | null) => { if (view3d) setFocusCmd(i === null ? { release: true, n: Date.now() } : { tile: i, n: Date.now() }); };
+  const buildPanel = buildAt && me && !me.bankrupt ? (
+    <BuildPanel state={state} cfg={cfg} uid={uid} startTile={buildAt.tile} canBuild={(i) => ok({ type: 'build', tile: i })} canSell={(i) => ok({ type: 'sell', tile: i })}
+      onBuild={(i) => run({ type: 'build', tile: i })} onSell={(i) => run({ type: 'sell', tile: i })} onFocus={focusTile} onClose={() => setBuildAt(null)} />
+  ) : null;
+  const jailBox = cp.inJail && myTurn && state.phase === 'roll' ? (
+    <div className="pointer-events-auto w-full max-w-xl rounded-2xl border-4 p-3 text-center shadow-2xl" style={{ borderColor: 'var(--brand)', background: 'color-mix(in srgb, var(--panel) 94%, var(--brand))' }} role="alert">
+      <div className="display text-2xl leading-none">🔒 ¡Estás en la cárcel!</div>
+      <p className="mt-1 text-sm font-semibold">Intento {cp.jailTurns + 1} de {cfg.rules.maxJailTurns}. {cp.jailTurns + 1 >= cfg.rules.maxJailTurns ? 'Si no sacas dobles, pagas la fianza y sales obligado.' : 'Saca dobles o elige cómo salir.'}</p>
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+        <button className="btn !py-3 text-base font-extrabold" disabled={!ok({ type: 'roll' })} onClick={() => run({ type: 'roll' })}><Dices size={20} />Tirar dados</button>
+        <button className="btn btn-gold !py-3 text-base font-extrabold" disabled={!ok({ type: 'payFine' })} onClick={() => run({ type: 'payFine' })}>Pagar ${cfg.rules.jailFine}</button>
+        <button className="btn btn-brand !py-3 text-base font-extrabold" disabled={!ok({ type: 'useCard' })} onClick={() => run({ type: 'useCard' })}>Usar carta{cp.jailCards ? ` (${cp.jailCards})` : ''}</button>
+      </div>
+    </div>
+  ) : null;
   const propsList = (
     <>
       {myProps.length === 0 && <p className="muted text-sm">Aún no tienes propiedades. Compra una al caer en ella.</p>}
@@ -313,10 +335,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
             <span className="h-4 w-4 shrink-0 rounded-sm ring-1 ring-black/30" style={{ background: t.color ?? 'var(--muted)' }} />
             <button className="min-w-0 flex-1 truncate text-left font-semibold underline-offset-2 hover:underline" onClick={() => setTile(i)}>{t.name}</button>
             <span className="muted text-xs">{o.mortgaged ? 'hipotecada' : o.houses === 5 ? 'hotel' : o.houses ? `${o.houses}🏠` : ''}</span>
-            {t.type === 'property' && <>
-              <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'build', tile: i })} onClick={() => run({ type: 'build', tile: i })} aria-label={`Construir en ${t.name}`}>Construir</button>
-              <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'sell', tile: i })} onClick={() => run({ type: 'sell', tile: i })} aria-label={`Vender casa en ${t.name}`}>Vender casa</button>
-            </>}
+            {t.type === 'property' && buildGroups.some((g) => g.includes(i)) && <button className="btn !px-2 !py-0.5 text-xs" onClick={() => { setDrawer(null); setBuildAt({ tile: i }); }} aria-label={`Construir en ${t.name}`}><Hammer size={12} />Construir</button>}
+            {t.type === 'property' && o.houses > 0 && <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'sell', tile: i })} onClick={() => run({ type: 'sell', tile: i })} aria-label={`Vender casa en ${t.name}`}>Vender casa</button>}
             {cfg.rules.mortgages && (o.mortgaged
               ? <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'unmortgage', tile: i })} onClick={() => run({ type: 'unmortgage', tile: i })}>Deshipotecar</button>
               : <button className="btn !px-2 !py-0.5 text-xs" disabled={!ok({ type: 'mortgage', tile: i })} onClick={() => run({ type: 'mortgage', tile: i })}>Hipotecar</button>)}
@@ -354,6 +374,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
           <select className="hud-btn" value={scenery} onChange={(e) => chooseRoom(e.target.value)} aria-label="Habitación 3D">
             {ROOM_OPTIONS.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
           </select>
+          <button className="hud-btn" onClick={() => setPlayersOpen(true)}>Jugadores</button>
           <button className="hud-btn" aria-pressed={drawer === 'props'} onClick={() => setDrawer(drawer === 'props' ? null : 'props')}>Propiedades{myProps.length ? ` (${myProps.length})` : ''}</button>
           <MusicDock />
           <button className="hud-btn" aria-pressed={drawer === 'log'} onClick={() => setDrawer(drawer === 'log' ? null : 'log')}>Historial</button>
@@ -395,6 +416,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
       {/* Abajo: turno y acciones */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-2">
+        {jailBox}
+        {buildPanel}
         {(state.trade?.from === uid || (debt && debt.payer === uid)) && <div className="hud-bar pointer-events-auto w-full max-w-xl space-y-2 p-2">{notices}</div>}
         <div className="hud-bar pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 p-2" aria-live="polite">
           <div className="flex min-w-0 flex-1 items-center gap-2" style={{ flexBasis: '11rem' }}>
@@ -437,13 +460,15 @@ export function Game({ room, players, state, online, connected, reload }: { room
               {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={me.money} /></span>}
             </div>
             {notices}
+            {jailBox}
+            {buildPanel && <div className="flex justify-center">{buildPanel}</div>}
             <div className="flex flex-wrap gap-2">{actions}</div>
           </div>
         </section>
 
         <aside className="mx-auto flex w-full max-w-xl flex-col gap-3 lg:max-w-none">
           <div className="panel p-3">
-            <h2 className="display mb-2 text-lg">Jugadores</h2>
+            <div className="mb-2 flex items-center"><h2 className="display flex-1 text-lg">Jugadores</h2><button className="btn !py-1 text-xs" onClick={() => setPlayersOpen(true)}>Ver qué tiene cada uno</button></div>
             <ul className="space-y-1.5">
               {state.players.map((p, idx) => (
                 <li key={p.id} data-pl={p.id} className={`flex items-center gap-2 rounded-lg p-1.5 ${p.id in shake ? 'shake' : ''}`} style={{ background: idx === state.turn && !p.bankrupt && state.phase !== 'over' ? 'color-mix(in srgb, var(--gold) 35%, transparent)' : undefined, opacity: p.bankrupt ? 0.45 : 1 }}>
@@ -524,6 +549,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
       <DiceResult rollKey={rollKey} dice={state.dice} kind={state.rollKind} />
       <MoneyFloats floats={floats} />
       {eventFx && <div className="hud-bar pointer-events-none fixed inset-x-0 top-24 z-[45] mx-auto w-fit max-w-[90vw] px-4 py-2 text-center text-sm font-bold shadow-lg" role="status">{eventFx}</div>}
+      <PlayersOverview open={playersOpen} onClose={() => setPlayersOpen(false)} state={state} cfg={cfg} uid={uid} onTile={setTile} />
       <MyCards open={cardsOpen} onClose={() => setCardsOpen(false)} state={state} cfg={cfg} uid={uid} busy={busy} onUse={run} />
       <CardReveal fx={reveal} state={state} onClose={() => setReveal(null)} onRevealed={() => { const f = heldFx.current; heldFx.current = null; f?.(); }} />
       <ActivationFx fx={activation} state={state} />

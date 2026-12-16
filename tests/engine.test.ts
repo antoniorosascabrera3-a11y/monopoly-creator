@@ -244,3 +244,28 @@ describe('negociación', () => {
     s = act(base(), offer, 'a'); s = act(s, { type: 'endTurn' }, 'a'); expect(s.trade).toBeNull();
   });
 });
+
+describe('acreedor, abandono y cárcel', () => {
+  it('bancarrota: el acreedor recibe propiedades, casas y dinero', () => {
+    const s = mk(3); s.props[3] = { owner: 'b', houses: 0, mortgaged: false }; s.players[0].money = 1;
+    s.props[1] = { owner: 'a', houses: 3, mortgaged: false }; s.props[5] = { owner: 'a', houses: 0, mortgaged: true };
+    let t = act(s, { type: 'roll' }, 'a'); t = act(t, { type: 'bankrupt' }, 'a');
+    expect(t.props[1]).toEqual({ owner: 'b', houses: 3, mortgaged: false }); expect(t.props[5]).toEqual({ owner: 'b', houses: 0, mortgaged: true });
+  });
+  it('abandonar con una deuda pendiente: todo pasa al rival al que le debes', () => {
+    const s = mk(3); s.props[3] = { owner: 'b', houses: 0, mortgaged: false }; s.players[0].money = 1;
+    s.props[1] = { owner: 'a', houses: 2, mortgaged: false };
+    let t = act(s, { type: 'roll' }, 'a'); expect(t.phase).toBe('debt');
+    t = act(t, { type: 'resign' }, 'a');
+    expect(t.players.find((p) => p.id === 'a')!.bankrupt).toBe(true); expect(t.props[1]).toEqual({ owner: 'b', houses: 2, mortgaged: false });
+  });
+  it('abandonar sin deudas: las propiedades vuelven al banco', () => {
+    const s = mk(3); s.props[1] = { owner: 'a', houses: 0, mortgaged: false };
+    const t = act(s, { type: 'resign' }, 'a'); expect(t.props[1]).toBeUndefined();
+  });
+  it('en la cárcel: al tercer turno sin dobles pagas la fianza y sales obligatoriamente', () => {
+    let s = mk(2); const p = s.players[s.turn]; const id = p.id; p.inJail = true; p.pos = 10; p.jailTurns = 2; const m0 = p.money;
+    s = act(s, { type: 'roll' }, id, dice(1, 2));
+    const q = s.players.find((x) => x.id === id)!; expect(q.inJail).toBe(false); expect(q.money).toBeLessThan(m0); expect(q.pos).toBe(13);
+  });
+});
