@@ -1,4 +1,4 @@
--- MONOPOLY CREATOR · salas públicas + temporizadores (sin tablas nuevas para los temporizadores: viven en game_states.state)
+-- TOÑOPOLY · salas públicas + temporizadores (sin tablas nuevas para los temporizadores: viven en game_states.state)
 -- Ejecutar una vez en Supabase → SQL Editor, o con `npx supabase db push`.
 
 alter table public.rooms add column if not exists is_public boolean not null default false;

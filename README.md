@@ -1,6 +1,6 @@
-# MONOPOLY CREATOR
+# TOÑOPOLY
 
-Juego web multijugador (2–6 jugadores) inspirado en el Monopoly clásico, con reglas, tablero, cartas y fichas personalizables.
+Juego web multijugador (2–6 jugadores) inspirado en el Toñopoly clásico, con reglas, tablero, cartas y fichas personalizables.
 
 - **Frontend:** React 19 + TypeScript + Vite + Tailwind 4 + Framer Motion
 - **Backend:** Supabase (PostgreSQL + Realtime + Auth anónima + 1 Edge Function)

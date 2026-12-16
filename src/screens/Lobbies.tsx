@@ -39,7 +39,7 @@ export function Create() {
         <div>
           <label className="lbl" htmlFor="cfg">Configuración de la partida</label>
           <select id="cfg" className="field" value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="classic">Monopoly clásico</option>
+            <option value="classic">Toñopoly clásico</option>
             {draft && <option value="draft">Borrador: {draft.name}</option>}
             {saved.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>

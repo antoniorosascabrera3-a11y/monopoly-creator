@@ -233,7 +233,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
   const center = (
     <>
-      <div className="display text-center" style={{ fontSize: '3.4cqw', lineHeight: 1 }}>MONOPOLY CREATOR</div>
+      <div className="display text-center" style={{ fontSize: '3.4cqw', lineHeight: 1 }}>TOÑOPOLY</div>
       <Dice dice={state.dice} rollKey={rollKey} />
       <div className="flex items-center gap-[1cqw]" style={{ fontSize: '1.9cqw' }}>
         <TokenIcon token={cp.token} color={cp.color} size="4cqw" fs="2.4cqw" />

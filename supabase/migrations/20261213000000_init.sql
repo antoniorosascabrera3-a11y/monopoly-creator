@@ -1,4 +1,4 @@
--- MONOPOLY CREATOR · esquema inicial
+-- TOÑOPOLY · esquema inicial
 -- El cliente SOLO puede leer el estado de las salas donde participa.
 -- Todas las escrituras de partida pasan por la Edge Function "api" (service_role).
 

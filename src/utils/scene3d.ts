@@ -114,7 +114,7 @@ export class GameScene {
     this.renderer.setPixelRatio(opts.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, opts.quality === 'high' ? 2 : coarse ? 1.5 : 2));
     const canvas = this.renderer.domElement;
     canvas.style.cssText = 'display:block;width:100%;height:100%;outline:none';
-    canvas.setAttribute('aria-label', 'Tablero 3D de Monopoly');
+    canvas.setAttribute('aria-label', 'Tablero 3D de Toñopoly');
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
     canvas.addEventListener('pointerdown', this.onDown);
@@ -442,7 +442,7 @@ export class GameScene {
       const price = t.price ?? t.amount; if (price) { g.fillStyle = '#4b5b66'; g.fillText(`$${price}`, cx, y + h - fs * 1.1); }
     });
     g.fillStyle = '#c8102e'; g.save(); g.translate(N / 2, N / 2); g.rotate(-0.42); g.fillRect(-N * 0.27, -N * 0.065, N * 0.54, N * 0.13);
-    g.fillStyle = '#fff'; g.font = `800 ${N * 0.064}px Georgia, serif`; g.fillText('MONOPOLY', 0, 0); g.restore();
+    g.fillStyle = '#fff'; g.font = `800 ${N * 0.064}px Georgia, serif`; g.fillText('TOÑOPOLY', 0, 0); g.restore();
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     const group = new THREE.Group();
     const top = new THREE.Mesh(new THREE.PlaneGeometry(2 * HALF, 2 * HALF), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));

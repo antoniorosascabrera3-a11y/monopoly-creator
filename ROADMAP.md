@@ -1,4 +1,4 @@
-# ROADMAP · MONOPOLY CREATOR
+# ROADMAP · TOÑOPOLY
 
 Archivo de seguimiento para retomar el trabajo si se agota el contexto. **Leer primero.** Actualizar al terminar cada etapa.
 Convención: ✅ hecho y probado · 🟡 hecho parcialmente · ⬜ pendiente. Nada se marca ✅ sin prueba o verificación real.

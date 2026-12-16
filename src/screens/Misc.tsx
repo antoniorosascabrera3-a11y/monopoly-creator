@@ -13,7 +13,7 @@ export function Saved() {
     <Page title="Mis configuraciones">
       <div className="panel p-4">
         {rows === null && <p className="muted text-sm">Cargando…</p>}
-        {rows?.length === 0 && <p className="muted text-sm">Aún no guardaste ninguna. Crea una en “Personalizar Monopoly”.</p>}
+        {rows?.length === 0 && <p className="muted text-sm">Aún no guardaste ninguna. Crea una en “Personalizar Toñopoly”.</p>}
         <ul className="space-y-3">{rows?.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center gap-2">
             <div className="min-w-0 flex-1"><div className="truncate font-semibold">{r.name}</div><div className="muted text-xs">{new Date(r.created_at).toLocaleDateString()} · ${r.config.rules.startMoney} iniciales</div></div>

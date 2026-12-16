@@ -1,4 +1,4 @@
--- MONOPOLY CREATOR · cuentas, perfiles, competitivo, temporadas, misiones, tienda, social
+-- TOÑOPOLY · cuentas, perfiles, competitivo, temporadas, misiones, tienda, social
 -- Ejecutar UNA vez en Supabase → SQL Editor (después de 20261213… y 20261215…). Es idempotente (se puede repetir).
 -- Regla de oro: el navegador solo LEE (y solo lo permitido por RLS / funciones). Toda escritura de progreso pasa por la Edge Function (service_role).
 

@@ -13,7 +13,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 export function Creator() {
   const { draft, setDraft, go, uid, toast } = useApp();
   const [cfg, setCfg] = useState<Config>(() => draft?.config ?? classicConfig());
-  const [name, setName] = useState(draft?.name ?? 'Mi Monopoly');
+  const [name, setName] = useState(draft?.name ?? 'Mi Toñopoly');
   const [id, setId] = useState(draft?.id);
   const [tab, setTab] = useState<(typeof TABS)[number]>('Reglas');
   const edit = (fn: (c: Config) => void) => setCfg((c) => { const n = structuredClone(c); fn(n); return n; });
@@ -30,12 +30,12 @@ export function Creator() {
   };
 
   return (
-    <Page title="Personalizar Monopoly" wide>
+    <Page title="Personalizar Toñopoly" wide>
       <div className="panel mb-4 flex flex-wrap items-end gap-3 p-3">
         <div className="min-w-48 flex-1"><label className="lbl" htmlFor="cn">Nombre de la configuración</label><input id="cn" className="field" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></div>
         <button className="btn btn-brand" onClick={save}>{id ? 'Guardar cambios' : 'Guardar'}</button>
         <button className="btn btn-gold" onClick={() => { setDraft({ id, name, config: sanitizeConfig(cfg) }); go({ name: 'create' }); }}>Usar en una sala nueva</button>
-        <button className="btn" onClick={() => { if (confirm('¿Volver a los valores del Monopoly clásico? Se perderán los cambios no guardados.')) { setCfg(classicConfig()); toast('Valores clásicos restaurados', 'ok'); } }}>Restaurar clásico</button>
+        <button className="btn" onClick={() => { if (confirm('¿Volver a los valores del Toñopoly clásico? Se perderán los cambios no guardados.')) { setCfg(classicConfig()); toast('Valores clásicos restaurados', 'ok'); } }}>Restaurar clásico</button>
       </div>
 
       <div className="mb-4 flex gap-2 overflow-x-auto" role="tablist">
