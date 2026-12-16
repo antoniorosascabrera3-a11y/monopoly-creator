@@ -10,6 +10,7 @@ import { TokenIcon } from '../components/ui';
 import { PIECES, pieceAssignments, pieceName, pieceOfToken, pieceToken } from '@engine/index.ts';
 import { thumbUrl } from '../utils/vehicles3d';
 import { Game } from './Game';
+import { PlayerName, AdminJoinBanner, useStaff } from '../components/AdminName';
 import { ChatDock } from '../components/ChatDock';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
@@ -31,6 +32,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
   const takenCol = (c: string) => players.some((p) => p.user_id !== uid && p.color === c);
   const link = `${location.origin}${location.pathname}?sala=${room.code}`;
   const r = room.config.rules;
+  const staff = useStaff(players.map((p) => p.user_id));
   const bots = (room.bots ?? []) as { id: string; name: string; token: string; color: string; level: string }[];
   const total = players.length + bots.length;
   const ownedColors = SHOP.filter((i) => i.type === 'tokenColor' && (prof?.inventory ?? []).includes(i.id)).map((i) => i.value!).filter((c) => !PRESET_COLORS.includes(c));
@@ -60,7 +62,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
             {players.map((p) => (
               <li key={p.user_id} className="flex items-center gap-2">
                 <TokenIcon token={p.token} color={p.color} size={34} />
-                <span className="min-w-0 flex-1"><span className="block truncate font-semibold">{p.name}{p.user_id === uid && ' (tú)'}{p.user_id === room.host && ' · anfitrión'}</span><span className="muted block truncate text-xs">{pieceName(assigned.get(p.user_id)!)}{pieceOfToken(p.token) ? '' : ' (asignada)'}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate font-semibold"><PlayerName name={p.name} staff={staff(p.user_id)} />{p.user_id === uid && ' (tú)'}{p.user_id === room.host && ' · anfitrión'}</span><span className="muted block truncate text-xs">{pieceName(assigned.get(p.user_id)!)}{pieceOfToken(p.token) ? '' : ' (asignada)'}</span></span>
                 <span title={online.has(p.user_id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: online.has(p.user_id) ? 'var(--ok)' : '#9ca3af' }} />
               </li>
             ))}
@@ -115,6 +117,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
         <button className="btn" onClick={async () => { try { await api({ op: 'leave', roomId: room.id }); go({ name: 'menu' }); } catch (e) { toast(msg(e), 'err'); } }}>Salir de la sala</button>
       </div>
       <ChatDock roomId={room.id} uid={uid} />
+      <AdminJoinBanner roomId={room.id} ids={players.map((p) => p.user_id)} names={Object.fromEntries(players.map((p) => [p.user_id, p.name]))} />
     </div>
   );
 }

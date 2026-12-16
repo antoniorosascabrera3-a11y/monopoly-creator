@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
+import { PlayerName } from '../components/AdminName';
 import { classicConfig, sanitizeConfig, modeConfig, MODES, type Config, type Mode } from '@engine/index.ts';
 import { Page, Num, Toggle } from '../components/ui';
 import { Globe, Lock, Users, RefreshCw, LogIn, Search, Play } from 'lucide-react';
@@ -92,7 +93,7 @@ export function Join({ code: initial }: { code?: string }) {
   );
 }
 
-interface PublicRoom { id: string; code: string; name: string; host_name: string; players: number; max_players: number; status: 'lobby' | 'playing'; created_at: string }
+interface PublicRoom { id: string; code: string; name: string; host_name: string; players: number; max_players: number; status: 'lobby' | 'playing'; created_at: string; host_role?: string | null; host_color?: string | null }
 
 /** Explorador de salas públicas: se actualiza solo (cada 4 s, al volver a la pestaña y al reconectar). */
 function PublicRooms() {
@@ -139,7 +140,7 @@ function PublicRooms() {
             <motion.li key={r.id} layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }} className="flex items-center gap-3 rounded-xl border p-2.5" style={{ borderColor: 'var(--line)', background: 'var(--panel)' }}>
               <div className="min-w-0 flex-1">
                 <div className="truncate font-extrabold">{r.name}</div>
-                <div className="muted truncate text-xs">Anfitrión: {r.host_name}</div>
+                <div className="muted truncate text-xs">Anfitrión: <PlayerName name={r.host_name} staff={{ role: r.host_role, color: r.host_color }} /></div>
               </div>
               <span className="chip" title="Jugadores"><Users size={12} />{r.players}/{r.max_players}</span>
               <span className={`chip ${r.status === 'lobby' ? 'chip-gold' : ''}`}>{r.status === 'lobby' ? (full ? 'Llena' : 'En espera') : 'En juego'}</span>

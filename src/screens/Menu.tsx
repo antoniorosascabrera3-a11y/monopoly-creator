@@ -2,6 +2,7 @@ import { motion } from 'framer-motion';
 import { Swords, Trophy, Users, ShoppingBag, Target, Coins, Globe, KeyRound, Palette, FolderHeart, BookOpen, UserRound, Settings, Play, PlusCircle, Dices } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useApp, type View } from '../lib/ctx';
+import { PlayerName, isAdmin, staffOf } from '../components/AdminName';
 import { Avatar, LevelBadge, RankEmblem, StreakFlame } from '../components/Rank';
 
 interface Item { label: string; sub: string; icon: ComponentType<{ size?: number }>; hue: string; to: View }
@@ -35,7 +36,7 @@ export function Menu() {
         <Dices key={i} className="floaty pointer-events-none absolute opacity-[.13]" style={{ left: l as string, top: t as string, ['--r' as string]: `${r}deg`, animationDelay: `${i * 1.3}s` }} size={sz as number} aria-hidden />
       ))}
       <div className="relative mx-auto mb-4 flex w-fit max-w-full items-center gap-2">
-      {pf && <button onClick={() => go({ name: 'profile' })} className="panel relative flex w-fit max-w-full items-center gap-3 px-3 py-2" aria-label="Abrir mi perfil"><Avatar avatar={pf.avatar} frame={pf.frame} size={40} /><span className="text-left"><b className="block leading-tight">{pf.username ?? name}{guest ? ' (invitado)' : ''}</b><span className="flex items-center gap-1 text-xs"><LevelBadge xp={pf.xp} /></span></span><RankEmblem points={pf.rating} size={34} showLabel /><StreakFlame n={pf.streak} size={22} /><span className="money-pill"><Coins size={13} />{pf.coins}</span></button>}
+      {pf && <button onClick={() => go({ name: 'profile' })} className="panel relative flex w-fit max-w-full items-center gap-3 px-3 py-2" aria-label="Abrir mi perfil"><Avatar avatar={pf.avatar} frame={pf.frame} size={40} admin={isAdmin(staffOf(pf))} /><span className="text-left"><b className="block leading-tight"><PlayerName name={pf.username ?? name} staff={staffOf(pf)} />{guest ? ' (invitado)' : ''}</b><span className="flex items-center gap-1 text-xs"><LevelBadge xp={pf.xp} /></span></span><RankEmblem points={pf.rating} size={34} showLabel /><StreakFlame n={pf.streak} size={22} /><span className="money-pill"><Coins size={13} />{pf.coins}</span></button>}
         <button className="panel flex h-12 w-12 items-center justify-center" onClick={() => go({ name: 'settings' })} aria-label="Ajustes" title="Ajustes"><Settings size={22} /></button>
       </div>
       <motion.header initial={{ y: -24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 140, damping: 16 }} className="relative mb-8 text-center">

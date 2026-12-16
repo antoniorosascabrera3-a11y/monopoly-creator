@@ -8,6 +8,8 @@ export interface Board3DProps {
   room: string;
   /** Seguir la ficha durante su recorrido. */
   follow: boolean;
+  /** Ids de jugadores administradores (resplandor rojo en su ficha). */
+  admins?: string[];
   quality?: 'auto' | 'high' | 'low';
   /** Órdenes de cámara: `n` cambia en cada pulsación para repetir la misma vista. */
   viewCmd: { preset: ViewPreset; n: number } | null;
@@ -20,7 +22,7 @@ export interface Board3DProps {
 }
 
 /** Lienzo 3D a pantalla completa. Solo dibuja el estado que llega por props: no envía acciones ni modifica la partida. */
-export default function Board3D({ state, cfg, rollKey, dark, room, follow, quality, viewCmd, focusCmd, onTile, onSettled, onFallback }: Board3DProps) {
+export default function Board3D({ state, cfg, rollKey, dark, room, follow, quality, admins, viewCmd, focusCmd, onTile, onSettled, onFallback }: Board3DProps) {
   const mount = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GameScene | null>(null);
   const [status, setStatus] = useState<SceneStatus>({ loading: 1, failed: [] });
@@ -51,6 +53,8 @@ export default function Board3D({ state, cfg, rollKey, dark, room, follow, quali
   }, [attempt]);
 
   useEffect(() => { sceneRef.current?.sync(state, cfg, rollKey); }, [state, cfg, rollKey]);
+  const adminKey = (admins ?? []).join(',');
+  useEffect(() => { sceneRef.current?.setAdmins(adminKey ? adminKey.split(',') : []); }, [adminKey, attempt]);
   useEffect(() => { sceneRef.current?.setDark(dark); }, [dark]);
   useEffect(() => { sceneRef.current?.setRoom(room); }, [room, attempt]);
   useEffect(() => { sceneRef.current?.setFollow(follow); }, [follow, attempt]);

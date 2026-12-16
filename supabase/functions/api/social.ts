@@ -38,7 +38,7 @@ export async function socialOps(uid: string, b: any, h: Helpers): Promise<unknow
       const { data } = await admin.from('invites').select('id, from_user, room_id, created_at').eq('to_user', uid).gt('created_at', new Date(Date.now() - 15 * 60000).toISOString()).order('created_at', { ascending: false }).limit(10);
       const ids = [...new Set((data ?? []).map((x) => x.from_user))]; const { data: ps } = ids.length ? await admin.rpc('get_profiles', { ids }) : { data: [] };
       const rooms = await admin.from('rooms').select('id, code, status, name').in('id', (data ?? []).map((x) => x.room_id));
-      return { invites: (data ?? []).flatMap((x) => { const r = rooms.data?.find((q) => q.id === x.room_id); if (!r || r.status !== 'lobby') return []; return [{ id: x.id, from: ps?.find((p: { id: string }) => p.id === x.from_user)?.username ?? 'Alguien', code: r.code, room: r.name }]; }) };
+      return { invites: (data ?? []).flatMap((x) => { const r = rooms.data?.find((q) => q.id === x.room_id); if (!r || r.status !== 'lobby') return []; return [{ id: x.id, from: ps?.find((p: { id: string }) => p.id === x.from_user)?.username ?? 'Alguien', code: r.code, room: r.name, role: ps?.find((p: { id: string }) => p.id === x.from_user)?.display_role ?? 'player', color: ps?.find((p: { id: string }) => p.id === x.from_user)?.name_color ?? null }]; }) };
     }
     case 'inviteDismiss': { await admin.from('invites').delete().eq('id', b.id).eq('to_user', uid); return { ok: true }; }
     case 'chat': {

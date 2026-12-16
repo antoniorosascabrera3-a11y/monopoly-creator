@@ -6,6 +6,7 @@ import { useApp } from '../lib/ctx';
 import { supabase } from '../lib/supabase';
 import { api } from '../lib/api';
 import { Page } from '../components/ui';
+import { PlayerName, isAdmin, staffOf } from '../components/AdminName';
 import { Avatar, LevelBadge, RankBar, RankEmblem, StreakFlame, titleText } from '../components/Rank';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
@@ -45,7 +46,7 @@ export function Auth({ mode: m0 }: { mode?: 'login' | 'register' | 'recover' | '
   );
 }
 
-interface Pub { id: string; username: string; avatar: string; frame: string; title: string; rating: number; peak_rating: number; xp: number; games: number; wins: number; ranked_games: number; ranked_wins: number; streak: number; best_streak: number; totals: Record<string, number>; created_at: string; online: boolean; achievements: string[] }
+interface Pub { display_role?: string | null; name_color?: string | null; id: string; username: string; avatar: string; frame: string; title: string; rating: number; peak_rating: number; xp: number; games: number; wins: number; ranked_games: number; ranked_wins: number; streak: number; best_streak: number; totals: Record<string, number>; created_at: string; online: boolean; achievements: string[] }
 interface Hist { room_id: string; finished_at: string; mode: string; ranked: boolean; place: number; players: number; rating_delta: number; xp: number; coins: number }
 const Stat = ({ k, v }: { k: string; v: string | number }) => <div className="rounded-lg p-2 text-center" style={{ background: 'color-mix(in srgb, var(--ink) 6%, transparent)' }}><div className="display text-lg leading-tight">{v}</div><div className="muted text-[11px] font-semibold">{k}</div></div>;
 
@@ -58,17 +59,18 @@ export function ProfileScreen({ userId }: { userId?: string }) {
     if (mine) { supabase.rpc('my_history', { lim: 15 }).then(({ data }) => setHist((data ?? []) as Hist[])); return; }
     api<{ profile: Pub | null }>({ op: 'publicProfile', userId }).then((r) => setPub(r.profile)).catch((e) => toast(msg(e), 'err'));
   }, [userId, mine, toast]);
-  const mp = me?.profile; const p: Pub | null = mine && mp ? { id: uid, username: mp.username ?? '', avatar: mp.avatar, frame: mp.frame, title: mp.title, rating: mp.rating, peak_rating: mp.peak_rating, xp: mp.xp, games: mp.games, wins: mp.wins, ranked_games: mp.ranked_games, ranked_wins: mp.ranked_wins, streak: mp.streak, best_streak: mp.best_streak, totals: mp.totals ?? {}, created_at: mp.created_at, online: true, achievements: me!.achievements.map((a) => a.achievement_id) } : pub;
+  const mp = me?.profile; const p: Pub | null = mine && mp ? { id: uid, username: mp.username ?? '', avatar: mp.avatar, frame: mp.frame, title: mp.title, rating: mp.rating, peak_rating: mp.peak_rating, xp: mp.xp, games: mp.games, wins: mp.wins, ranked_games: mp.ranked_games, ranked_wins: mp.ranked_wins, streak: mp.streak, best_streak: mp.best_streak, totals: mp.totals ?? {}, created_at: mp.created_at, online: true, achievements: me!.achievements.map((a) => a.achievement_id), display_role: mp.display_role, name_color: mp.name_color } : pub;
   if (!p) return <Page title="Perfil"><p className="muted text-sm">{mine && !me ? 'Cargando tu perfil… (si no carga, revisa que la Edge Function y la migración estén desplegadas)' : 'Cargando…'}</p></Page>;
   const wr = p.games ? Math.round((100 * p.wins) / p.games) : 0; const lv = levelOf(p.xp); const rk = rankOf(p.rating);
   return (
     <Page title={mine ? 'Mi perfil' : p.username} wide>
+      {isAdmin(staffOf(p)) && <div className="panel mb-3 flex items-center gap-2 p-2 text-sm font-bold" style={{ borderColor: '#ffd23f' }}>Administrador de Toñopoly · su rango competitivo ({rk.label}) es independiente de este rol.</div>}
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <div className="panel space-y-3 p-4 text-center">
-          <div className="flex justify-center"><Avatar avatar={p.avatar} frame={p.frame} size={84} /></div>
+          <div className="flex justify-center"><Avatar avatar={p.avatar} frame={p.frame} size={84} admin={isAdmin(staffOf(p))} /></div>
           <div>{edit && mine ? (
             <div className="flex gap-2"><input className="field" maxLength={16} value={name} onChange={(e) => setName(e.target.value)} aria-label="Nombre de usuario" /><button className="btn btn-brand" onClick={async () => { try { await api({ op: 'setName', name }); toast('Nombre guardado', 'ok'); setEdit(false); refreshMe(); } catch (e) { toast(msg(e), 'err'); } }}>OK</button></div>
-          ) : <div className="display flex items-center justify-center gap-2 text-2xl">{p.username}{mine && <button className="btn !p-1" onClick={() => { setName(p.username); setEdit(true); }} aria-label="Cambiar nombre"><Pencil size={14} /></button>}</div>}
+          ) : <div className="display flex items-center justify-center gap-2 text-2xl"><PlayerName name={p.username} staff={staffOf(p)} />{mine && <button className="btn !p-1" onClick={() => { setName(p.username); setEdit(true); }} aria-label="Cambiar nombre"><Pencil size={14} /></button>}</div>}
             <div className="muted text-sm font-semibold">{titleText(p.title)}</div></div>
           <div className="flex items-center justify-center gap-3"><RankEmblem points={p.rating} size={52} showLabel /><StreakFlame n={p.streak} size={30} /></div>
           <RankBar points={p.rating} />

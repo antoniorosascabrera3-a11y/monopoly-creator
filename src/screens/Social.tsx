@@ -4,19 +4,20 @@ import { useApp } from '../lib/ctx';
 import { supabase } from '../lib/supabase';
 import { api } from '../lib/api';
 import { Page } from '../components/ui';
+import { PlayerName, isAdmin, staffOf } from '../components/AdminName';
 import { Avatar, RankEmblem } from '../components/Rank';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
-interface F { id: string; username: string; avatar: string; frame: string; rating: number; online: boolean; status?: string; incoming?: boolean; room_code?: string | null; last_played?: string }
+interface F { id: string; username: string; avatar: string; frame: string; rating: number; online: boolean; status?: string; incoming?: boolean; room_code?: string | null; last_played?: string; display_role?: string | null; name_color?: string | null }
 const Person = ({ f, children }: { f: F; children?: React.ReactNode }) => {
   const { go } = useApp();
-  return <li className="panel flex items-center gap-2 p-2"><button onClick={() => go({ name: 'profile', userId: f.id })} className="flex min-w-0 flex-1 items-center gap-2 text-left"><span className="relative"><Avatar avatar={f.avatar} frame={f.frame} size={34} /><span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white" style={{ background: f.online ? 'var(--ok)' : '#9ca3af' }} title={f.online ? 'En línea' : 'Desconectado'} /></span><span className="min-w-0"><b className="block truncate">{f.username}</b><span className="muted text-xs">{f.online ? 'En línea' : 'Desconectado'}</span></span></button><RankEmblem points={f.rating} size={24} />{children}</li>;
+  return <li className="panel flex items-center gap-2 p-2"><button onClick={() => go({ name: 'profile', userId: f.id })} className="flex min-w-0 flex-1 items-center gap-2 text-left"><span className="relative"><Avatar avatar={f.avatar} frame={f.frame} size={34} admin={isAdmin(staffOf(f))} /><span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full ring-2 ring-white" style={{ background: f.online ? 'var(--ok)' : '#9ca3af' }} title={f.online ? 'En línea' : 'Desconectado'} /></span><span className="min-w-0"><b className="block truncate"><PlayerName name={f.username} staff={staffOf(f)} /></b><span className="muted text-xs">{f.online ? 'En línea' : 'Desconectado'}</span></span></button><RankEmblem points={f.rating} size={24} />{children}</li>;
 };
 
 /** Amigos: buscar jugadores, solicitudes, estado en línea, invitar a tu sala, jugadores recientes y bloqueos. */
 export function Social() {
   const { toast, go } = useApp(); const [friends, setFriends] = useState<F[]>([]); const [recent, setRecent] = useState<F[]>([]); const [found, setFound] = useState<F[]>([]); const [q, setQ] = useState('');
-  const [invites, setInvites] = useState<{ id: string; from: string; code: string; room: string }[]>([]); const [myRoom, setMyRoom] = useState<{ id: string; code: string } | null>(null);
+  const [invites, setInvites] = useState<{ id: string; from: string; code: string; room: string; role?: string; color?: string | null }[]>([]); const [myRoom, setMyRoom] = useState<{ id: string; code: string } | null>(null);
   const load = useCallback(async () => {
     const [f, r, inv, rp] = await Promise.all([supabase.rpc('list_friends'), supabase.rpc('recent_players'), api<{ invites: typeof invites }>({ op: 'invites' }).catch(() => ({ invites: [] })), supabase.from('room_players').select('room_id, rooms(id, code, status, ranked)').order('joined_at', { ascending: false }).limit(5)]);
     setFriends((f.data ?? []) as F[]); setRecent((r.data ?? []) as F[]); setInvites(inv.invites);
@@ -28,7 +29,7 @@ export function Social() {
   const accepted = friends.filter((f) => f.status === 'accepted'); const pending = friends.filter((f) => f.status === 'pending' && f.incoming); const sent = friends.filter((f) => f.status === 'pending' && !f.incoming);
   return (
     <Page title="Amigos" wide>
-      {invites.length > 0 && <section className="panel mb-3 space-y-2 p-3" style={{ boxShadow: '0 0 0 2px var(--gold)' }}><h2 className="display text-lg"><Mail size={16} className="mr-1 inline" />Invitaciones</h2>{invites.map((i) => <div key={i.id} className="flex items-center gap-2 text-sm"><span className="flex-1"><b>{i.from}</b> te invita a “{i.room}”</span><button className="btn btn-gold !py-1" onClick={async () => { try { const r = await api<{ roomId: string }>({ op: 'join', code: i.code, name: 'Jugador' }); await api({ op: 'inviteDismiss', id: i.id }); go({ name: 'room', roomId: r.roomId }); } catch (e) { toast(msg(e), 'err'); } }}>Unirme</button><button className="btn !py-1" onClick={() => op({ op: 'inviteDismiss', id: i.id }, 'Invitación descartada')}><X size={14} /></button></div>)}</section>}
+      {invites.length > 0 && <section className="panel mb-3 space-y-2 p-3" style={{ boxShadow: '0 0 0 2px var(--gold)' }}><h2 className="display text-lg"><Mail size={16} className="mr-1 inline" />Invitaciones</h2>{invites.map((i) => <div key={i.id} className="flex items-center gap-2 text-sm"><span className="flex-1"><b><PlayerName name={i.from} staff={{ role: i.role, color: i.color }} /></b> te invita a “{i.room}”</span><button className="btn btn-gold !py-1" onClick={async () => { try { const r = await api<{ roomId: string }>({ op: 'join', code: i.code, name: 'Jugador' }); await api({ op: 'inviteDismiss', id: i.id }); go({ name: 'room', roomId: r.roomId }); } catch (e) { toast(msg(e), 'err'); } }}>Unirme</button><button className="btn !py-1" onClick={() => op({ op: 'inviteDismiss', id: i.id }, 'Invitación descartada')}><X size={14} /></button></div>)}</section>}
       <div className="mb-4 flex gap-2"><div className="relative flex-1"><Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 opacity-60" /><input className="field !pl-9" placeholder="Buscar jugador por nombre" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} /></div><button className="btn btn-brand" onClick={search}>Buscar</button></div>
       {found.length > 0 && <ul className="mb-4 space-y-2">{found.map((f) => <Person key={f.id} f={f}><button className="btn !py-1 text-sm" onClick={() => op({ op: 'friendRequest', userId: f.id }, 'Solicitud enviada')}><UserPlus size={14} />Añadir</button></Person>)}</ul>}
       <div className="grid gap-4 lg:grid-cols-2">

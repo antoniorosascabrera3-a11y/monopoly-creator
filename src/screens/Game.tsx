@@ -5,6 +5,7 @@ import { can, EVENT_CONFIG, netWorth, pieceAssignments, pieceName, type Action, 
 import { useApp } from '../lib/ctx';
 import { api, sendAction } from '../lib/api';
 import { beep, sfx, tileSound, tokenSound, moneySfx, setAmbient, tileKindOf, type SfxName } from '../lib/sfx';
+import { PlayerName, AdminJoinBanner, useStaff } from '../components/AdminName';
 import { ChatDock } from '../components/ChatDock';
 import { Results } from '../components/Results';
 import { anchorOf, CountUp, DiceResult, MoneyFloats, type Float } from '../components/Feedback';
@@ -102,6 +103,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [drawer, setDrawer] = useState<'props' | 'log' | null>(null);
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [forced, setForced] = useState<string | null>(null);
+  const staff = useStaff(state.players.map((p) => p.id));
   const nameOf = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? '';
 
   const run = async (a: Action) => {
@@ -320,7 +322,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
   const hud3d = (
     <div className="fixed inset-0 overflow-hidden" style={{ background: 'var(--board)' }}>
-      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} quality={quality} viewCmd={viewCmd} focusCmd={focusCmd}
+      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} quality={quality} admins={state.players.filter((p) => staff(p.id).role === 'admin').map((p) => p.id)} viewCmd={viewCmd} focusCmd={focusCmd}
         onTile={setTile} onSettled={setSettledKey} onFallback={() => setView3d(false)} />
 
       {/* Arriba: jugadores y controles discretos */}
@@ -358,7 +360,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                   <TokenIcon token={p.token} color={p.color} size={26} />
                   <span className="min-w-0">
                     <span className="flex items-center gap-1 truncate text-xs font-bold" style={{ textDecoration: p.bankrupt ? 'line-through' : undefined }}>
-                      {p.name}{p.id === uid && <span className="muted font-medium">(tú)</span>}
+                      <PlayerName name={p.name} staff={staff(p.id)} />{p.id === uid && <span className="muted font-medium">(tú)</span>}
                       <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
                     </span>
                     <span className="block text-xs font-bold">$<CountUp value={p.money} />{p.inJail ? ' · cárcel' : ''}<span className="muted ml-1 font-medium">· {pieceOf(p.id)}</span></span>
@@ -437,7 +439,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                   <TokenIcon token={p.token} color={p.color} size={32} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 truncate font-semibold" style={{ textDecoration: p.bankrupt ? 'line-through' : undefined }}>
-                      {p.name}{p.id === uid && <span className="muted text-xs">(tú)</span>}
+                      <PlayerName name={p.name} staff={staff(p.id)} />{p.id === uid && <span className="muted text-xs">(tú)</span>}
                       <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2 w-2 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
                     </div>
                     <Badges p={p} />
@@ -506,6 +508,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
           <button className="btn btn-brand flex-1" onClick={async () => { try { await api({ op: 'leave', roomId: room.id }); go({ name: 'menu' }); } catch (e) { toast(msg(e), 'err'); } }}>Abandonar</button></div>
       </Modal>
       <ChatDock roomId={room.id} uid={uid} bottom={78} />
+      <AdminJoinBanner roomId={room.id} ids={state.players.filter((p) => !p.bot).map((p) => p.id)} names={Object.fromEntries(state.players.map((p) => [p.id, p.name]))} />
       <DiceResult rollKey={rollKey} dice={state.dice} kind={state.rollKind} />
       <MoneyFloats floats={floats} />
       {eventFx && <div className="hud-bar pointer-events-none fixed inset-x-0 top-24 z-[45] mx-auto w-fit max-w-[90vw] px-4 py-2 text-center text-sm font-bold shadow-lg" role="status">{eventFx}</div>}

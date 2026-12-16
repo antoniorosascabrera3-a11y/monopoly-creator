@@ -49,6 +49,8 @@ interface Token {
   pos: THREE.Vector3; lift: number; yaw: number; yawTarget: number; scale: number; scaleTarget: number;
   path: Waypoint[]; seg: { from: THREE.Vector3; t0: number; wp: Waypoint } | null;
   placed: boolean; lastTile: number; finalYaw: number; fallback: THREE.Object3D | null;
+  /** Resplandor rojo de administrador (solo visual). */
+  glow?: { disc: THREE.Mesh; aura: THREE.Sprite; ring: THREE.Mesh };
 }
 interface Die { group: THREE.Group; holder: THREE.Group; shadow: THREE.Mesh; anim: DieAnim | null; rest: THREE.Vector3; q: THREE.Quaternion; fallback: THREE.Object3D | null }
 interface DieAnim { t0: number; dur: number; from: THREE.Vector3; to: THREE.Vector3; qFinal: THREE.Quaternion; axis: THREE.Vector3; spin: number }
@@ -94,6 +96,8 @@ export class GameScene {
   private state: GameState | null = null;
   private cfg: Config | null = null;
   private tokens = new Map<string, Token>();
+  private admins = new Set<string>();
+  private glowTex: THREE.CanvasTexture | null = null;
   private dice: Die[] = [];
   private lastRollKey: string | null = null;
   private holdUntil = 0;
@@ -281,6 +285,24 @@ export class GameScene {
 
   /* ───────── Cámara que sigue la ficha ───────── */
 
+  /** Jugadores con rol de administrador: su ficha lleva un resplandor rojo pulsante. */
+  setAdmins(ids: string[]) { this.admins = new Set(ids); this.applyGlows(); this.requestRender(); }
+  private applyGlows() {
+    for (const [id, tk] of this.tokens) {
+      const want = this.admins.has(id);
+      if (want && !tk.glow) {
+        if (!this.glowTex) { const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d')!; const gr = g.createRadialGradient(64, 64, 2, 64, 64, 62); gr.addColorStop(0, 'rgba(255,20,20,1)'); gr.addColorStop(0.55, 'rgba(255,20,20,.7)'); gr.addColorStop(1, 'rgba(255,0,0,0)'); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); this.glowTex = new THREE.CanvasTexture(c); this.owned.push(this.glowTex); }
+        const dm = new THREE.MeshBasicMaterial({ map: this.glowTex, transparent: true, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 });
+        const disc = new THREE.Mesh(new THREE.CircleGeometry(84, 32), dm); disc.rotation.x = -Math.PI / 2; disc.position.y = 0.6; disc.renderOrder = 3;
+        const sm = new THREE.SpriteMaterial({ map: this.glowTex, transparent: true, depthWrite: false, toneMapped: false, blending: THREE.AdditiveBlending, opacity: 0.55 });
+        const aura = new THREE.Sprite(sm); aura.scale.set(120, 120, 1); aura.position.y = 26; aura.renderOrder = 4;
+        const ring = this.ringMesh(0xff2020, 47, 53, 0.9, 0.9); (ring.material as THREE.MeshBasicMaterial).toneMapped = false; ring.renderOrder = 5;
+        tk.group.add(disc, aura, ring); tk.glow = { disc, aura, ring };
+      } else if (!want && tk.glow) {
+        tk.group.remove(tk.glow.disc, tk.glow.aura, tk.glow.ring); tk.glow.ring.geometry.dispose(); (tk.glow.ring.material as THREE.Material).dispose(); tk.glow.disc.geometry.dispose(); (tk.glow.disc.material as THREE.Material).dispose(); tk.glow.aura.material.dispose(); tk.glow = undefined;
+      }
+    }
+  }
   setFollow(on: boolean) { this.followOn = on; if (!on && !this.followHold) { this.followTk = null; this.returnAt = 0; } this.requestRender(); }
   /** Enfoca la ficha de un jugador y se queda ahí hasta que el usuario elija otra vista o tome el control. */
   focusPlayer(id: string) {
@@ -487,7 +509,7 @@ export class GameScene {
     const turnRing = this.ringMesh(0xffffff, 40.5, 44.5, 0.5, 0.95); turnRing.visible = false; group.add(turnRing); this.owned.push(turnRing.geometry, turnRing.material as THREE.Material);
     this.root.add(group);
     const tk: Token = { idx, group, holder, turnRing, pos: new THREE.Vector3(), lift: 0, yaw: 0, yawTarget: 0, scale: 1, scaleTarget: 1, path: [], seg: null, placed: false, lastTile: 0, finalYaw: 0, fallback };
-    this.tokens.set(id, tk);
+    this.tokens.set(id, tk); this.applyGlows();
     const v = vehicleById(piece);
     this.load(v.id).then((tpl) => {
       if (!tpl || this.disposed) return;
@@ -534,6 +556,7 @@ export class GameScene {
     let busy = false;
     for (const tk of this.tokens.values()) {
       if (!tk.group.visible) continue;
+      if (tk.glow) { const k = 0.65 + 0.35 * Math.sin(now / 320); (tk.glow.disc.material as THREE.MeshBasicMaterial).opacity = k; tk.glow.aura.material.opacity = 0.3 + 0.3 * k; tk.glow.disc.scale.setScalar(0.92 + 0.12 * k); (tk.glow.ring.material as THREE.MeshBasicMaterial).opacity = 0.5 + 0.5 * k; tk.glow.ring.scale.setScalar(0.95 + 0.1 * k); busy = true; }
       if (!tk.seg && tk.path.length && now >= this.holdUntil) {
         const wp = tk.path.shift()!; tk.seg = { from: tk.pos.clone(), t0: now, wp };
         const dx = wp.pos.x - tk.pos.x, dz = wp.pos.z - tk.pos.z; if (Math.hypot(dx, dz) > 8) tk.yawTarget = yawOf(dx, dz);

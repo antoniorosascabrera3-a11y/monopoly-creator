@@ -7,6 +7,7 @@ import { useApp } from '../lib/ctx';
 import { sfx } from '../lib/sfx';
 import { Modal } from './ui';
 import { RankEmblem } from './Rank';
+import { PlayerName, useStaff } from './AdminName';
 
 interface Extra { xp: number; coins: number; capped: boolean; delta: number; ratingBefore: number; ratingAfter: number; streak: number; newAch: string[]; rankBefore: string; rankAfter: string }
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
@@ -33,6 +34,7 @@ function WinFx({ kind }: { kind: string }) {
 /** Pantalla de resultados: podio, patrimonio final, estadísticas reales, premios, recompensas del servidor y revancha. */
 export function Results({ open, state, cfg, roomId, uid, ranked, sound, onMenu, onRoom }: { open: boolean; state: GameState; cfg: Config; roomId: string; uid: string; ranked: boolean; sound: boolean; onMenu: () => void; onRoom: (id: string) => void }) {
   const { me, particles } = useApp();
+  const staff = useStaff(state.players.map((p) => p.id));
   const sum = useMemo(() => (open ? summarize(state, cfg, state.left ?? []) : null), [open, state, cfg]);
   const [extra, setExtra] = useState<Extra | null>(null); const [tries, setTries] = useState(0); const [err, setErr] = useState('');
   useEffect(() => { if (open) sfx('win', sound); }, [open, sound]);
@@ -52,7 +54,7 @@ export function Results({ open, state, cfg, roomId, uid, ranked, sound, onMenu, 
           <Crown size={44} className="mx-auto" style={{ color: 'var(--gold)' }} /><div className="display gold-text text-3xl">{names[sum.winner ?? ''] ?? '—'}</div><div className="muted text-xs">gana la partida · {sum.turns} turnos · {sum.rounds} rondas</div>
         </motion.div>
         <ol className="space-y-1.5">{sum.players.map((p, i) => <motion.li key={p.id} initial={{ x: -14, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ delay: 0.15 + i * 0.1 }} className="flex items-center gap-2 rounded-lg p-2 text-sm" style={{ background: p.id === uid ? 'color-mix(in srgb, var(--gold) 20%, transparent)' : 'color-mix(in srgb, var(--ink) 5%, transparent)' }}>
-          <span className="w-7 text-center text-lg">{PLACE[i] ?? `${i + 1}º`}</span><span className="h-3 w-3 rounded-full" style={{ background: colors[p.id] }} /><b className="min-w-0 flex-1 truncate">{p.name}{p.bot ? ' 🤖' : ''}{p.abandoned ? ' (abandonó)' : ''}</b><b>${p.worth}</b></motion.li>)}</ol>
+          <span className="w-7 text-center text-lg">{PLACE[i] ?? `${i + 1}º`}</span><span className="h-3 w-3 rounded-full" style={{ background: colors[p.id] }} /><b className="min-w-0 flex-1 truncate"><PlayerName name={p.name} staff={staff(p.id)} />{p.bot ? ' 🤖' : ''}{p.abandoned ? ' (abandonó)' : ''}</b><b>${p.worth}</b></motion.li>)}</ol>
         {mine && <div className="grid grid-cols-3 gap-2 text-center text-xs">{[['Rentas cobradas', `$${mine.stats.rent}`], ['Rentas pagadas', `$${mine.stats.paid}`], ['Propiedades', mine.stats.bought], ['Casas/hoteles', mine.stats.houses + mine.stats.hotels], ['Tratos', mine.stats.trades], ['Mayor operación', `$${mine.stats.biggest}`]].map(([k, v]) => <div key={k as string} className="rounded-lg p-2" style={{ background: 'color-mix(in srgb, var(--ink) 6%, transparent)' }}><div className="display text-base">{v}</div><div className="muted">{k}</div></div>)}</div>}
         <div><div className="lbl">Patrimonio por ronda</div><WealthChart hist={sum.hist} names={names} colors={colors} /></div>
         {aw.length > 0 && <ul className="grid gap-1 text-xs sm:grid-cols-2">{aw.map((a) => <li key={a.key} className="rounded-lg border p-2" style={{ borderColor: 'var(--line)' }}><Sparkles size={12} className="mr-1 inline" /><b>{a.title}</b>: {names[a.player]} <span className="muted">· {a.value}</span></li>)}</ul>}

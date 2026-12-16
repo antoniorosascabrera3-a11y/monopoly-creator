@@ -63,3 +63,6 @@ Ver ROADMAP.md (estado detallado). Despliegue: ejecutar la migración `202612150
 
 ## Actualización (2026-12-15, noche)
 Cuentas, perfil, tienda, misiones, ranking/competitivo, amigos, chat/emotes, bots en sala, modalidades, resultados con recompensas, contraoferta de tratos, insignias de estados nuevos, indicador de evento y modo espectador. Ajustes reales: calidad 3D, partículas, animaciones reducidas. `tsc`, `typecheck:edge`, 120 pruebas y `vite build` pasan. Sin ejecutar contra Supabase real.
+
+## Roles visuales (admin) · 2026-12-16
+Migración `20261217000000_admin_roles.sql`: `display_role`/`name_color` protegidos (sin escritura desde el cliente + trigger), funciones de lectura actualizadas (get_profiles, search_users, public_profile, list_friends, recent_players, leaderboard, list_public_rooms). UI: `components/AdminName.tsx` (nombre degradado, corona, insignia, marco, aviso de entrada), resplandor rojo 3D en `scene3d.ts`. El rango competitivo no depende del rol.

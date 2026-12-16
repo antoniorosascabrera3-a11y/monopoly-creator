@@ -6,10 +6,11 @@ import { useApp } from '../lib/ctx';
 import { supabase } from '../lib/supabase';
 import { api } from '../lib/api';
 import { Page } from '../components/ui';
+import { PlayerName, isAdmin, staffOf } from '../components/AdminName';
 import { Avatar, RankBar, RankEmblem, StreakFlame, titleText } from '../components/Rank';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
-interface Row { pos: number; user_id: string; username: string; avatar: string; frame: string; title: string; rating: number; value: number; games: number }
+interface Row { display_role?: string | null; name_color?: string | null; pos: number; user_id: string; username: string; avatar: string; frame: string; title: string; rating: number; value: number; games: number }
 const KINDS = [['rating', 'Competitivo'], ['wins', 'Victorias'], ['streak_best', 'Mejor racha'], ['streak_active', 'Racha activa'], ['winrate', '% victorias'], ['friends_rating', 'Amigos']] as const;
 const PERIODS = [['week', 'Semanal'], ['season', 'Temporada'], ['all', 'Histórico']] as const;
 const MEDAL = ['#f5b800', '#c0c7d1', '#cd7f32'];
@@ -32,8 +33,8 @@ export function Ranking() {
         <motion.li key={r.user_id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: i * 0.02 }}>
           <button className="panel flex w-full items-center gap-3 p-2 text-left" onClick={() => go({ name: 'profile', userId: r.user_id })} style={i < 3 ? { boxShadow: `0 0 0 2px ${MEDAL[i]}` } : undefined}>
             <span className="display w-8 text-center text-xl" style={{ color: MEDAL[i] ?? 'var(--muted)' }}>{r.pos}</span>
-            <Avatar avatar={r.avatar} frame={r.frame} size={34} />
-            <span className="min-w-0 flex-1"><b className="block truncate">{r.username}</b><span className="muted text-xs">{titleText(r.title)} · {r.games} partidas</span></span>
+            <Avatar avatar={r.avatar} frame={r.frame} size={34} admin={isAdmin(staffOf(r))} />
+            <span className="min-w-0 flex-1"><b className="block truncate"><PlayerName name={r.username} staff={staffOf(r)} /></b><span className="muted text-xs">{titleText(r.title)} · {r.games} partidas</span></span>
             <RankEmblem points={r.rating} size={26} /><b className="w-16 text-right text-lg">{fmt(r.value)}</b>
           </button></motion.li>))}</ul>
     </Page>

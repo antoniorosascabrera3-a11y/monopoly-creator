@@ -1,3 +1,4 @@
+import { AdminFrame } from './AdminName';
 import { motion } from 'framer-motion';
 import { rankOf, streakTier, shopItem, levelOf } from '@engine/index.ts';
 
@@ -58,8 +59,9 @@ const frameStyle = (id: string): React.CSSProperties => {
   return { boxShadow: `0 0 0 3px ${v}, 0 0 14px ${v}88` };
 };
 /** Avatar (emoji de la tienda) con su marco. */
-export function Avatar({ avatar, frame, size = 40 }: { avatar?: string; frame?: string; size?: number }) {
+export function Avatar({ avatar, frame, size = 40, admin = false }: { avatar?: string; frame?: string; size?: number; admin?: boolean }) {
   const inner = <span className="flex items-center justify-center rounded-full" style={{ width: size, height: size, fontSize: size * 0.56, background: 'color-mix(in srgb, var(--panel) 85%, var(--gold))' }}>{shopItem(avatar ?? 'av_hat')?.value ?? '🎩'}</span>;
+  if (admin) return <AdminFrame>{inner}</AdminFrame>;
   const st = frameStyle(frame ?? 'fr_none');
   return st.padding ? <span className="inline-flex rounded-full" style={st}>{inner}</span> : <span className="inline-flex rounded-full" style={st}>{inner}</span>;
 }
