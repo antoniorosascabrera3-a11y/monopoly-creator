@@ -9,7 +9,7 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-const json = (b: unknown, status = 200) => new Response(JSON.stringify(b && typeof b === 'object' ? { ...(b as object), now: Date.now() } : b), // `now` calibra el reloj del cliente con el del servidor { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b && typeof b === 'object' ? { ...(b as object), now: Date.now() } : b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 class Fail extends Error { constructor(m: string, public status = 400) { super(m); } }
 const must = (c: unknown, m: string, status = 400) => { if (!c) throw new Fail(m, status); };
 
