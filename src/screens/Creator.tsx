@@ -58,6 +58,9 @@ export function Creator() {
             <div><label className="lbl">Fianza de la cárcel</label><Num value={rules.jailFine} onChange={(n) => edit((c) => { c.rules.jailFine = n; })} /></div>
             <div><label className="lbl">Turnos máximos en la cárcel (2 a 10)</label><Num min={1} max={10} value={rules.maxJailTurns} onChange={(n) => edit((c) => { c.rules.maxJailTurns = n; })} /></div>
             <div><label className="lbl">Dobles seguidos que mandan a la cárcel (2 a 10)</label><Num min={2} max={10} value={rules.maxDoubles} onChange={(n) => edit((c) => { c.rules.maxDoubles = n; })} /></div>
+            <Toggle on={rules.specialCards} onChange={(b) => edit((c) => { c.rules.specialCards = b; })} label="Cartas especiales en el Cofre de Comunidad" />
+            <div><label className="lbl">Segundos para lanzar los dados (0 = sin límite; 5 a 600)</label><Num min={0} max={600} value={rules.rollSeconds} onChange={(n) => edit((c) => { c.rules.rollSeconds = n; })} /></div>
+            <div><label className="lbl">Segundos para gestionar el turno (0 = sin límite; 5 a 600)</label><Num min={0} max={600} value={rules.manageSeconds} onChange={(n) => edit((c) => { c.rules.manageSeconds = n; })} /></div>
             <div><label className="lbl">Duración máxima en rondas (0 = sin límite; gana quien tenga más patrimonio)</label><Num max={1000} value={rules.maxTurns} onChange={(n) => edit((c) => { c.rules.maxTurns = n; })} /></div>
           </div>
         </div>

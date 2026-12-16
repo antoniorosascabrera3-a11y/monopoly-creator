@@ -7,6 +7,9 @@ const dice = (...d: number[]) => seq(...d.map(face));
 const cfg = classicConfig();
 const mk = (n = 2): GameState =>
   createGame(Array.from({ length: n }, (_, i) => ({ id: 'abcdef'[i], name: ['Ana', 'Beto', 'Caro', 'Dan', 'Eli', 'Flor'][i], token: 't', color: '#000' })), cfg, () => 0.99);
+// Las pruebas de cartas tradicionales desactivan las especiales para que el mazo sea el único que decide.
+const noSp = { ...cfg, rules: { ...cfg.rules, specialCards: false } };
+const actC = (s: GameState, a: Action, who: string, r = dice(1, 2)) => applyAction(s, a, who, noSp, r);
 const act = (s: GameState, a: Action, who: string, r = dice(1, 2)) => applyAction(s, a, who, cfg, r);
 
 describe('tablero y configuración', () => {
@@ -134,20 +137,20 @@ describe('cárcel y cartas', () => {
   });
   it('carta de cumpleaños cobra a los demás', () => {
     const s = mk(); s.decks.chest = ['chest-3'];
-    const t = act(s, { type: 'roll' }, 'a', dice(1, 1));
+    const t = actC(s, { type: 'roll' }, 'a', dice(1, 1));
     expect(t.players[0].money).toBe(1510); expect(t.players[1].money).toBe(1490);
   });
   it('carta de ir a la cárcel y carta de salir gratis', () => {
     const s = mk(); s.decks.chest = ['chest-5'];
-    expect(act(s, { type: 'roll' }, 'a', dice(1, 1)).players[0].inJail).toBe(true);
+    expect(actC(s, { type: 'roll' }, 'a', dice(1, 1)).players[0].inJail).toBe(true);
     const u = mk(); u.decks.chest = ['chest-2'];
-    const v = act(u, { type: 'roll' }, 'a', dice(1, 1)); expect(v.players[0].jailCards).toBe(1);
+    const v = actC(u, { type: 'roll' }, 'a', dice(1, 1)); expect(v.players[0].jailCards).toBe(1);
     v.players[0].inJail = true; v.phase = 'roll'; v.extra = false;
-    const w = act(v, { type: 'useCard' }, 'a'); expect(w.players[0].inJail).toBe(false); expect(w.decks.chest).toContain('chest-2');
+    const w = actC(v, { type: 'useCard' }, 'a'); expect(w.players[0].inJail).toBe(false); expect(w.decks.chest).toContain('chest-2');
   });
   it('carta de pagar impuestos genera deuda si no hay fondos', () => {
     const s = mk(); s.decks.chest = ['chest-7']; s.players[0].money = 40;
-    const t = act(s, { type: 'roll' }, 'a', dice(1, 1)); expect(t.phase).toBe('debt'); expect(t.debt?.amount).toBe(100);
+    const t = actC(s, { type: 'roll' }, 'a', dice(1, 1)); expect(t.phase).toBe('debt'); expect(t.debt?.amount).toBe(100);
   });
 });
 

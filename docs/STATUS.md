@@ -56,3 +56,7 @@ No tengo acceso a tu proyecto de Supabase desde aquí, así que esto está sin p
 - `src/utils/youtube.ts` valida el enlace (solo youtube.com / youtu.be / m. / music.), extrae id de video o lista y construye `https://www.youtube.com/embed/...`. El enlace se guarda en `localStorage` (`mc.yt`).
 - El `<iframe>` solo existe tras pulsar "▶ Escuchar aquí" y se desmonta al detener o cerrar; nunca hay autoplay al cargar.
 - No se comparte en la sala: no toca el estado de la partida ni Supabase (compartir una pista requeriría un cambio de servidor/esquema).
+
+
+## Actualización: cartas especiales, temporizadores, salas públicas, audio
+Ver ROADMAP.md (estado detallado). Despliegue: ejecutar la migración `20261215000000_public_lobbies.sql` y redesplegar la Edge Function `api`.

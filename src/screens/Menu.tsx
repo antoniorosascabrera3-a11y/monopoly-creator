@@ -1,35 +1,48 @@
 import { motion } from 'framer-motion';
+import { Globe, KeyRound, Palette, FolderHeart, BookOpen, UserRound, Settings, Play, PlusCircle, Dices } from 'lucide-react';
+import type { ComponentType } from 'react';
 import { useApp, type View } from '../lib/ctx';
 
-const ITEMS: { label: string; sub: string; color: string; to: View }[] = [
-  { label: 'JUGAR ONLINE', sub: 'Vuelve a tus partidas o entra a una nueva', color: '#955436', to: { name: 'online' } },
-  { label: 'CREAR SALA', sub: 'Elige las reglas y comparte el código', color: '#aae0fa', to: { name: 'create' } },
-  { label: 'UNIRSE A UNA SALA', sub: 'Escribe el código que te dio tu amigo', color: '#d93a96', to: { name: 'join' } },
-  { label: 'PERSONALIZAR MONOPOLY', sub: 'Reglas, tablero, cartas y fichas', color: '#f7941d', to: { name: 'creator' } },
-  { label: 'MIS CONFIGURACIONES', sub: 'Tus versiones guardadas', color: '#ed1b24', to: { name: 'saved' } },
-  { label: 'REGLAS DEL JUEGO', sub: 'Cómo se juega aquí', color: '#f6d800', to: { name: 'rules' } },
-  { label: 'PERFIL', sub: 'Tu nombre de jugador', color: '#1fb25a', to: { name: 'profile' } },
-  { label: 'AJUSTES', sub: 'Tema, sonido y sesión', color: '#0072bb', to: { name: 'settings' } },
+interface Item { label: string; sub: string; icon: ComponentType<{ size?: number }>; hue: string; to: View }
+const ITEMS: Item[] = [
+  { label: 'Crear sala', sub: 'Reglas, tiempos y visibilidad', icon: PlusCircle, hue: '#d49a1f', to: { name: 'create' } },
+  { label: 'Explorar salas', sub: 'Entra a salas públicas sin código', icon: Globe, hue: '#2dd4bf', to: { name: 'online' } },
+  { label: 'Unirse con código', sub: 'Para salas privadas de amigos', icon: KeyRound, hue: '#a78bfa', to: { name: 'join' } },
+  { label: 'Personalizar', sub: 'Reglas, tablero, cartas y fichas', icon: Palette, hue: '#f97316', to: { name: 'creator' } },
+  { label: 'Mis configuraciones', sub: 'Tus versiones guardadas', icon: FolderHeart, hue: '#f43f5e', to: { name: 'saved' } },
+  { label: 'Reglas del juego', sub: 'Cómo se juega aquí', icon: BookOpen, hue: '#eab308', to: { name: 'rules' } },
+  { label: 'Perfil', sub: 'Tu nombre de jugador', icon: UserRound, hue: '#22c55e', to: { name: 'profile' } },
+  { label: 'Ajustes', sub: 'Tema, sonido y sesión', icon: Settings, hue: '#38bdf8', to: { name: 'settings' } },
 ];
 
 export function Menu() {
   const { go, name } = useApp();
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 pb-16 pt-8">
-      <motion.div initial={{ rotate: -6, scale: 0.8, opacity: 0 }} animate={{ rotate: -2, scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 160, damping: 12 }}
-        className="mx-auto mb-2 max-w-2xl rounded-md border-4 border-white px-6 py-5 text-center text-white shadow-xl ring-4" style={{ background: 'var(--brand)', ['--tw-ring-color' as string]: 'var(--brand)' }}>
-        <h1 className="display text-4xl sm:text-6xl">MONOPOLY CREATOR</h1>
+    <div className="relative mx-auto w-full max-w-5xl overflow-hidden px-4 pb-16 pt-10">
+      <div className="menu-glow pointer-events-none absolute inset-x-0 top-0 h-80" aria-hidden />
+      {[['8%', '14%', -12, 46], ['86%', '10%', 14, 38], ['92%', '58%', -8, 30], ['3%', '66%', 10, 34]].map(([l, t, r, sz], i) => (
+        <Dices key={i} className="floaty pointer-events-none absolute opacity-[.13]" style={{ left: l as string, top: t as string, ['--r' as string]: `${r}deg`, animationDelay: `${i * 1.3}s` }} size={sz as number} aria-hidden />
+      ))}
+      <motion.header initial={{ y: -24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 140, damping: 16 }} className="relative mb-8 text-center">
+        <div className="mb-1 text-xs font-extrabold uppercase tracking-[0.35em]" style={{ color: 'var(--gold)' }}>{name ? `Bienvenido, ${name}` : 'Bienvenido'}</div>
+        <h1 className="display gold-text text-5xl sm:text-7xl" style={{ filter: 'drop-shadow(0 6px 18px color-mix(in srgb, var(--gold) 35%, transparent))' }}>MONOPOLY CREATOR</h1>
+        <p className="muted mx-auto mt-2 max-w-md text-sm sm:text-base">Arma tu propio Monopoly y juégalo en línea con 2 a 6 jugadores.</p>
+      </motion.header>
+
+      <motion.div className="relative mb-8 flex justify-center" initial={{ scale: 0.85, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ delay: 0.15, type: 'spring', stiffness: 200, damping: 14 }}>
+        <motion.button className="btn btn-brand btn-play" whileHover={{ scale: 1.04 }} whileTap={{ scale: 0.97 }} onClick={() => go({ name: 'online' })}>
+          <Play size={24} fill="currentColor" />JUGAR
+        </motion.button>
       </motion.div>
-      <p className="muted mb-8 text-center">{name ? `Hola, ${name}. ` : ''}Arma tu propio Monopoly y juégalo en línea con 2 a 6 amigos.</p>
-      <div className="grid gap-4 sm:grid-cols-2">
+
+      <div className="relative grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {ITEMS.map((it, i) => (
-          <motion.button key={it.label} onClick={() => go(it.to)} initial={{ y: -30, opacity: 0, rotate: i % 2 ? 3 : -3 }} animate={{ y: 0, opacity: 1, rotate: 0 }} transition={{ delay: 0.25 + i * 0.07, type: 'spring', stiffness: 220, damping: 18 }}
-            whileHover={{ y: -4 }} whileTap={{ scale: 0.98 }} className="panel overflow-hidden text-left shadow-md" style={{ borderWidth: 2, borderColor: 'var(--ink)' }}>
-            <div className="h-7 w-full" style={{ background: it.color }} />
-            <div className="p-4">
-              <div className="display text-lg">{it.label}</div>
-              <div className="muted text-sm">{it.sub}</div>
-            </div>
+          <motion.button key={it.label} onClick={() => go(it.to)} initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.25 + i * 0.05, type: 'spring', stiffness: 220, damping: 20 }}
+            whileHover={{ y: -5 }} whileTap={{ scale: 0.97 }} className="panel group relative overflow-hidden p-4 text-left">
+            <span className="absolute inset-x-0 top-0 h-1" style={{ background: `linear-gradient(90deg, ${it.hue}, transparent)` }} />
+            <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl transition-transform group-hover:scale-110 group-hover:-rotate-6" style={{ background: `color-mix(in srgb, ${it.hue} 22%, transparent)`, color: it.hue }}><it.icon size={24} /></span>
+            <div className="display text-lg leading-tight">{it.label}</div>
+            <div className="muted mt-0.5 text-xs">{it.sub}</div>
           </motion.button>
         ))}
       </div>

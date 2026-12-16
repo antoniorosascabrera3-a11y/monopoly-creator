@@ -1,4 +1,5 @@
 import type { Card, CardEffect, Config, Tile } from './types.ts';
+import { TIMER_CONFIG } from './specials.ts';
 
 export const JAIL = 10;
 const K = { brown: '#955436', sky: '#aae0fa', pink: '#d93a96', orange: '#f7941d', red: '#ed1b24', yellow: '#f6d800', green: '#1fb25a', blue: '#0072bb' };
@@ -86,6 +87,7 @@ export const classicCards = (): Card[] => [...mk('chance', CHANCE), ...mk('chest
 export const classicRules = () => ({
   startMoney: 1500, goSalary: 200, goLandBonus: 0, auctions: true, mortgages: true,
   jailFine: 50, maxJailTurns: 3, maxDoubles: 3, maxTurns: 0,
+  rollSeconds: TIMER_CONFIG.defaultRollSeconds, manageSeconds: TIMER_CONFIG.defaultManageSeconds, specialCards: true,
 });
 
 export const classicConfig = (): Config => ({ board: classicBoard(), cards: classicCards(), rules: classicRules() });

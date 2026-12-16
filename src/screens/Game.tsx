@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { can, netWorth, pieceAssignments, pieceName, type Action, type Config, type GameState } from '@engine/index.ts';
+import { Dices, Layers, Handshake, Coins, Flame } from 'lucide-react';
+import { can, netWorth, pieceAssignments, pieceName, type Action, type Config, type Fx, type GameState } from '@engine/index.ts';
 import { useApp } from '../lib/ctx';
 import { api, sendAction } from '../lib/api';
-import { beep } from '../lib/sound';
+import { beep, sfx } from '../lib/sfx';
+import { serverNow } from '../lib/clock';
+import { TurnTimer } from '../components/TurnTimer';
+import { ActivationFx, CardReveal, MyCards } from '../components/CardLayer';
 import type { Room, RP } from '../lib/useRoom';
 import { Board } from '../components/Board';
 import { Board3DView } from '../components/Safe3D';
@@ -20,6 +24,18 @@ const store = {
 };
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
+
+/** Efectos de cartas activos de un jugador (públicos). */
+function Badges({ p }: { p: GameState['players'][number] }) {
+  if (!(p.potLeft > 0 || p.rollMod || p.doubleRent)) return null;
+  return (
+    <span className="mt-0.5 flex flex-wrap gap-1">
+      {p.potLeft > 0 && <span className="chip chip-gold !py-0 !text-[10px]" title="Pot of Gold: +25 % en alquileres cobrados"><Coins size={10} />Pot ×{p.potLeft}</span>}
+      {p.rollMod && <span className="chip chip-gold !py-0 !text-[10px]">{p.rollMod === 'anti' ? 'Antidado' : 'Paso Doble'}</span>}
+      {p.doubleRent && <span className="chip chip-bad !py-0 !text-[10px]" title="Death Note: su próximo alquiler es doble"><Flame size={10} />Alquiler ×2</span>}
+    </span>
+  );
+}
 
 function TileInfo({ i, state, cfg }: { i: number; state: GameState; cfg: Config }) {
   const t = cfg.board[i]; const o = state.props[i]; const owner = state.players.find((p) => p.id === o?.owner);
@@ -75,18 +91,39 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const nameOf = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? '';
 
   const run = async (a: Action) => {
-    if (busy) return false; setBusy(true);
+    if (busy) return false; setBusy(true); (document.activeElement as HTMLElement | null)?.blur?.();
     try { await sendAction(room.id, a); await reload(); return true; } catch (e) { toast(msg(e), 'err'); beep('error', sound); return false; } finally { setBusy(false); }
   };
   const ok = (a: Action) => !busy && !!me && can(state, a, uid, cfg);
 
-  // sonidos y aviso de turno
-  const prev = useRef({ turn: state.turn, key: '' });
+  // Sonidos, revelación de cartas y animaciones: se derivan de CAMBIOS del estado oficial y se procesan una sola vez por `seq`
+  // (las actualizaciones repetidas de Realtime/polling o una reconexión no repiten sonidos ni animaciones).
   const rollKey = `${state.turnCount}-${state.doubles}-${state.dice?.join(',') ?? ''}`;
+  const seen = useRef<{ seq: number; fx: number; state: GameState }>({ seq: state.seq, fx: state.fx?.id ?? 0, state });
+  const [reveal, setReveal] = useState<Extract<Fx, { kind: 'draw' }> | null>(null);
+  const [pendingReveal, setPendingReveal] = useState<Extract<Fx, { kind: 'draw' }> | null>(null);
+  const [activation, setActivation] = useState<Extract<Fx, { kind: 'use' }> | null>(null);
+  const [cardsOpen, setCardsOpen] = useState(false);
+  const keyOf = (g: GameState) => `${g.turnCount}-${g.doubles}-${g.dice?.join(',') ?? ''}`;
   useEffect(() => {
-    if (prev.current.key && prev.current.key !== rollKey && state.dice) beep('dice', sound);
-    if (prev.current.turn !== state.turn || (prev.current.key === '' && myTurn && state.phase === 'roll')) { if (myTurn) { toast('¡Es tu turno!', 'ok'); beep('turn', sound); } }
-    prev.current = { turn: state.turn, key: rollKey };
+    const prevS = seen.current.state; if (state.seq <= seen.current.seq) return;
+    const lastFx = seen.current.fx; seen.current = { seq: state.seq, fx: state.fx?.id ?? lastFx, state };
+    const rolled = !!state.dice && keyOf(state) !== keyOf(prevS);
+    if (rolled) sfx('dice', sound);
+    const later = (n: Parameters<typeof sfx>[0], ms = rolled ? 1300 : 0) => setTimeout(() => sfx(n, sound), ms);
+    const m0 = prevS.players.find((p) => p.id === uid), m1 = state.players.find((p) => p.id === uid);
+    if (m0 && m1 && m0.money !== m1.money) {
+      const assets = (g: GameState) => Object.values(g.props).filter((o) => o.owner === uid).reduce((n, o) => n + 1 + o.houses + (o.mortgaged ? 100 : 0), 0);
+      const d = m1.money - m0.money;
+      later(d > 0 ? (d >= 100 ? 'cash' : 'coins') : assets(prevS) !== assets(state) ? 'spend' : 'loss');
+    }
+    for (const p of state.players) { const o = prevS.players.find((x) => x.id === p.id); if (o && o.inJail !== p.inJail) later(p.inJail ? 'jailIn' : 'jailOut'); }
+    if (prevS.turn !== state.turn && state.players[state.turn].id === uid && state.phase !== 'over') { toast('¡Es tu turno!', 'ok'); later('turn', 400); }
+    const fx = state.fx;
+    if (fx && fx.id > lastFx) {
+      if (fx.kind === 'draw') setPendingReveal(fx);
+      else { setActivation(fx); sfx(fx.special, sound); }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.seq]);
 
@@ -97,15 +134,44 @@ export function Game({ room, players, state, online, connected, reload }: { room
     const t = setTimeout(() => setForced(rollKey), 9000); return () => clearTimeout(t);
   }, [view3d, state.phase, myTurn, buyReady, rollKey]);
 
+  // La carta se revela cuando la ficha ya aterrizó (o a los 9 s como máximo).
+  useEffect(() => {
+    if (!pendingReveal) return;
+    const show = () => { setReveal(pendingReveal); setPendingReveal(null); sfx('chest', sound); setTimeout(() => sfx('reveal', sound), 520); };
+    if (!view3d || settledKey === rollKey) { show(); return; }
+    const t = setTimeout(show, 9000); return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingReveal, settledKey, rollKey, view3d]);
+
+  // Vencimiento de temporizadores: lo decide el servidor; cualquier jugador conectado avisa cuando la cuenta llega a cero.
+  const tickRef = useRef({ at: 0, busy: false });
+  useEffect(() => {
+    api({ op: 'tick', roomId: room.id }).catch(() => {}); // calibra el reloj con el del servidor
+    const iv = setInterval(() => {
+      const t = state.timer; if (!t || state.phase === 'over' || document.hidden) return;
+      const owner = t.kind === 'auction' ? state.auction?.active[state.auction.idx] === uid : myTurn;
+      const wait = 400 + (owner ? 0 : 900 + (uid.charCodeAt(0) % 7) * 250); // el responsable avisa primero; los demás son respaldo
+      if (serverNow() < t.deadline + wait || tickRef.current.busy || Date.now() - tickRef.current.at < 2500) return;
+      tickRef.current = { at: Date.now(), busy: true };
+      api({ op: 'tick', roomId: room.id }).then(() => reload()).catch(() => {}).finally(() => { tickRef.current.busy = false; });
+    }, 500);
+    return () => clearInterval(iv);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.timer?.deadline, state.phase, state.seq, myTurn]);
+
   // resultado de los dados en pantalla
   const firstKey = useRef(rollKey);
   useEffect(() => {
     if (rollKey === firstKey.current || !state.dice) return;
-    const [a, b] = state.dice; setBanner(`${cp.name}: 🎲 ${a} + ${b} = ${a + b}${a === b ? ' · ¡dobles!' : ''}`);
+    const [a, b] = state.dice;
+    setBanner(b === 0 ? `${cp.name} · Antidado: ${a} → retrocede ${a}` : `${cp.name}: ${a} + ${b} = ${a + b}${a === b ? ' · ¡dobles!' : ''}${state.rollKind === 'double' ? ` · Paso Doble: ${(a + b) * 2} casillas` : ''}`);
     const t = setTimeout(() => setBanner(null), 4500); return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rollKey]);
 
+  const bidder = state.auction ? state.auction.active[state.auction.idx] : null;
+  const timerMine = state.timer?.kind === 'auction' ? bidder === uid : myTurn;
+  const timerWho = state.timer?.kind === 'auction' ? nameOf(bidder) : cp.name;
   const pieces = pieceAssignments(state.players);
   const pieceOf = (id: string) => pieceName(pieces.get(id) ?? '');
   const lastLog = state.log[state.log.length - 1];
@@ -125,9 +191,24 @@ export function Game({ room, players, state, online, connected, reload }: { room
     </>
   );
 
+  const myCards = me?.specials ?? [];
+  const buyOpen0 = state.phase === 'buy' && myTurn && buyReady;
   const Btn = ({ a, label, cls = '' }: { a: Action; label: string; cls?: string }) => <button className={`btn ${cls}`} disabled={!ok(a)} onClick={() => run(a)}>{label}</button>;
+  // Barra espaciadora = lanzar dados. Solo en tu turno, si el motor permite lanzar, sin repetir al mantenerla y sin ventanas ni formularios.
+  const modalOpen = tile !== null || buyOpen0 || !!state.auction || (!!state.trade && state.trade.to === uid) || tradeOpen || leave || cardsOpen || !!reveal || state.phase === 'over';
+  const spaceRef = useRef({ go: () => {} });
+  spaceRef.current.go = () => { if (!modalOpen && !busy && ok({ type: 'roll' })) void run({ type: 'roll' }); };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || document.hidden) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(t.tagName) || t.closest?.('[role="dialog"]'))) return; // escribiendo, formulario, botón enfocado o ventana
+      e.preventDefault(); spaceRef.current.go();
+    };
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const buyTile = cfg.board[cp.pos];
-  const buyOpen = state.phase === 'buy' && myTurn && buyReady;
+  const buyOpen = buyOpen0;
 
   const notices = (
     <>
@@ -148,10 +229,13 @@ export function Game({ room, players, state, online, connected, reload }: { room
   );
   const actions = (
     <>
-      <Btn a={{ type: 'roll' }} label="🎲 Lanzar dados" cls="btn-brand" />
+      <button className="btn btn-brand" disabled={!ok({ type: 'roll' })} onClick={() => run({ type: 'roll' })} aria-keyshortcuts="Space" title="Lanzar dados (barra espaciadora)">
+        <Dices size={18} />{me?.rollMod === 'anti' ? 'Lanzar (Antidado)' : me?.rollMod === 'double' ? 'Lanzar (Paso Doble)' : 'Lanzar dados'}<kbd className="key">ESPACIO</kbd>
+      </button>
       {state.phase === 'buy' && myTurn && buyReady && <><Btn a={{ type: 'buy' }} label={`Comprar $${buyTile.price}`} cls="btn-gold" /><Btn a={{ type: 'decline' }} label={cfg.rules.auctions ? 'Subastar' : 'No comprar'} /></>}
       {cp.inJail && myTurn && state.phase === 'roll' && <><Btn a={{ type: 'payFine' }} label={`Pagar fianza $${cfg.rules.jailFine}`} />{cp.jailCards > 0 && <Btn a={{ type: 'useCard' }} label="Usar carta de salida" />}</>}
-      <button className="btn" disabled={busy || !myTurn || !(state.phase === 'roll' || state.phase === 'end') || !!state.trade || state.players.filter((p) => !p.bankrupt).length < 2} onClick={() => setTradeOpen(true)}>Negociar</button>
+      <button className="btn" disabled={busy || !myTurn || !(state.phase === 'roll' || state.phase === 'end') || !!state.trade || state.players.filter((p) => !p.bankrupt).length < 2} onClick={() => setTradeOpen(true)}><Handshake size={17} />Negociar</button>
+      <button className="btn" onClick={() => setCardsOpen(true)} aria-label={`Mis cartas (${myCards.length})`}><Layers size={17} />Mis cartas{myCards.length ? <span className="chip chip-gold !py-0">{myCards.length}</span> : null}</button>
       <Btn a={{ type: 'endTurn' }} label="Terminar turno" />
     </>
   );
@@ -223,7 +307,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
                       {p.name}{p.id === uid && <span className="muted font-medium">(tú)</span>}
                       <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
                     </span>
-                    <motion.span key={p.money} initial={{ scale: 1.2 }} animate={{ scale: 1 }} className="block text-xs font-bold">${p.money}{p.inJail ? ' 🔒' : ''}<span className="muted ml-1 font-medium">· {pieceOf(p.id)}</span></motion.span>
+                    <motion.span key={p.money} initial={{ scale: 1.2 }} animate={{ scale: 1 }} className="block text-xs font-bold">${p.money}{p.inJail ? ' · cárcel' : ''}<span className="muted ml-1 font-medium">· {pieceOf(p.id)}</span></motion.span>
+                    <Badges p={p} />
                   </span>
                 </button>
               </li>
@@ -253,7 +338,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
               <div className="muted truncate text-xs">{myTurn || state.phase === 'over' ? hint : lastLog}</div>
             </div>
           </div>
-          {me && <span className="text-sm font-bold">${me.money}</span>}
+          {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} />}
+          {me && <span className="money-pill"><Coins size={14} />{me.money}</span>}
           <div className="hud-actions flex flex-wrap items-center justify-end gap-2">{actions}</div>
         </div>
       </div>
@@ -281,7 +367,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-sm font-semibold">{hint}</span>
               <span className="flex-1" />
-              {me && <span className="text-sm font-bold">${me.money}</span>}
+              {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} compact />}
+              {me && <span className="money-pill"><Coins size={14} />{me.money}</span>}
             </div>
             {notices}
             <div className="flex flex-wrap gap-2">{actions}</div>
@@ -300,6 +387,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                       {p.name}{p.id === uid && <span className="muted text-xs">(tú)</span>}
                       <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2 w-2 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
                     </div>
+                    <Badges p={p} />
                     <div className="muted text-xs">{pieceOf(p.id)} · {Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades{p.inJail ? ' · en la cárcel' : ''}{p.jailCards ? ` · ${p.jailCards} carta(s)` : ''}{p.bankrupt ? ' · eliminado' : ''}</div>
                   </div>
                   <motion.span key={p.money} initial={{ scale: 1.25 }} animate={{ scale: 1 }} className="font-bold">${p.money}</motion.span>
@@ -366,6 +454,9 @@ export function Game({ room, players, state, online, connected, reload }: { room
         <div className="flex gap-2"><button className="btn flex-1" onClick={() => setLeave(false)}>Cancelar</button>
           <button className="btn btn-brand flex-1" onClick={async () => { try { await api({ op: 'leave', roomId: room.id }); go({ name: 'menu' }); } catch (e) { toast(msg(e), 'err'); } }}>Abandonar</button></div>
       </Modal>
+      <MyCards open={cardsOpen} onClose={() => setCardsOpen(false)} state={state} cfg={cfg} uid={uid} busy={busy} onUse={run} />
+      <CardReveal fx={reveal} state={state} onClose={() => setReveal(null)} />
+      <ActivationFx fx={activation} state={state} />
       <span className="sr-only">{players.length}</span>
     </div>
   );

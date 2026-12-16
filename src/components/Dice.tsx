@@ -15,6 +15,7 @@ function Face({ n }: { n: number }) {
 
 export function Dice({ dice, rollKey, size = '9cqw' }: { dice: [number, number] | null; rollKey: string; size?: string }) {
   const [shown, setShown] = useState<[number, number]>(dice ?? [1, 1]);
+  const single = !!dice && dice[1] === 0; // Antidado: un solo dado
   const [rolling, setRolling] = useState(false);
   useEffect(() => {
     if (!dice) return;
@@ -26,7 +27,7 @@ export function Dice({ dice, rollKey, size = '9cqw' }: { dice: [number, number] 
   }, [rollKey]);
   return (
     <div className="flex gap-[2cqw]" aria-label={dice ? `Dados: ${dice[0]} y ${dice[1]}` : 'Dados'}>
-      {shown.map((n, i) => (
+      {(single ? [shown[0]] : shown).map((n, i) => (
         <motion.div key={i} className="rounded-[18%] bg-white shadow-lg ring-2 ring-[#10202e]" style={{ width: size, height: size }}
           animate={rolling ? { rotate: [0, 120, 240, 360], y: [0, -16, 0, -8, 0] } : { rotate: 0, y: 0 }} transition={{ duration: 0.65 }}>
           <Face n={n} />

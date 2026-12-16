@@ -20,7 +20,7 @@ function choose(s: GameState, uid: string, cfg: ReturnType<typeof classicConfig>
 
 describe('simulación de partidas completas con bots', () => {
   it('mantiene los invariantes y las partidas terminan con un único ganador', { timeout: 120000 }, () => {
-    const cfg = classicConfig(); cfg.rules.startMoney = 500;
+    const cfg = classicConfig(); cfg.rules.startMoney = 500; cfg.rules.specialCards = false; // esta simulación comprueba la economía clásica
     let finished = 0; let bankruptcies = 0; const G = 24;
     for (let g = 0; g < G; g++) {
       const rnd = mulberry(g + 7);

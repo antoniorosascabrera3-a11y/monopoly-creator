@@ -1,7 +1,7 @@
 // Edge Function "api": único punto de escritura de salas y partidas.
 // El navegador envía INTENCIONES; aquí se validan, se tiran los dados y se guarda el estado oficial.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { applyAction, classicConfig, createGame, sanitizeConfig, PIECES, pieceToken, pieceOfToken, type Action } from '../_shared/engine/index.ts';
+import { applyAction, applyTimeout, classicConfig, createGame, sanitizeConfig, PIECES, pieceToken, pieceOfToken, TIMER_CONFIG, type Action } from '../_shared/engine/index.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -9,14 +9,14 @@ const cors = {
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b && typeof b === 'object' ? { ...(b as object), now: Date.now() } : b), // `now` calibra el reloj del cliente con el del servidor { status, headers: { ...cors, 'Content-Type': 'application/json' } });
 class Fail extends Error { constructor(m: string, public status = 400) { super(m); } }
 const must = (c: unknown, m: string, status = 400) => { if (!c) throw new Fail(m, status); };
 
 const TOKENS = PIECES.map((p) => pieceToken(p.id)); // por defecto cada jugador recibe una pieza 3D libre
 const COLORS = ['#e11d48', '#2563eb', '#16a34a', '#f59e0b', '#9333ea', '#0891b2'];
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const ACTIONS = ['roll', 'buy', 'decline', 'bid', 'pass', 'build', 'sell', 'mortgage', 'unmortgage', 'payFine', 'useCard', 'payDebt', 'bankrupt', 'endTurn', 'resign', 'propose', 'acceptTrade', 'rejectTrade', 'cancelTrade'];
+const ACTIONS = ['roll', 'buy', 'decline', 'bid', 'pass', 'build', 'sell', 'mortgage', 'unmortgage', 'payFine', 'useCard', 'payDebt', 'bankrupt', 'endTurn', 'resign', 'propose', 'useSpecial', 'acceptTrade', 'rejectTrade', 'cancelTrade'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -28,6 +28,7 @@ const cleanToken = (v: unknown) => {
   if (t.startsWith('3d:')) { must(pieceOfToken(t), 'Pieza 3D desconocida'); return t; }
   must(t.length <= 8 || (t.startsWith('data:image/') && t.length < 30000), 'Ficha inválida'); return t;
 };
+const cleanRoomName = (v: unknown, host: string) => { const n = typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, 30) : ''; return n || `Sala de ${host}`; };
 const cleanColor = (v: unknown) => { must(typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v), 'Color inválido'); return v as string; };
 
 async function getRoom(roomId: unknown) {
@@ -47,7 +48,7 @@ async function handle(uid: string, b: any) {
     case 'create': {
       const name = cleanName(b.name); const config = b.config ? sanitizeConfig(b.config) : classicConfig();
       for (let i = 0; i < 8; i++) {
-        const { data, error } = await admin.from('rooms').insert({ code: code(), host: uid, config }).select('id, code').single();
+        const { data, error } = await admin.from('rooms').insert({ code: code(), host: uid, config, is_public: b.isPublic === true, name: cleanRoomName(b.roomName, name) }).select('id, code').single();
         if (error) { if (error.code === '23505') continue; throw new Fail('No se pudo crear la sala'); }
         await admin.from('room_players').insert({ room_id: data.id, user_id: uid, name, token: TOKENS[0], color: COLORS[0] });
         return { roomId: data.id, code: data.code };
@@ -97,7 +98,7 @@ async function handle(uid: string, b: any) {
       must(room.host === uid, 'Solo el anfitrión puede iniciar', 403);
       must(room.status === 'lobby', 'La partida ya empezó');
       const list = await members(room.id); must(list.length >= 2, 'Se necesitan al menos 2 jugadores');
-      const state = createGame(list.map((m) => ({ id: m.user_id, name: m.name, token: m.token, color: m.color })), room.config, rng);
+      const state = createGame(list.map((m) => ({ id: m.user_id, name: m.name, token: m.token, color: m.color })), room.config, rng, Date.now());
       const { error } = await admin.from('game_states').insert({ room_id: room.id, state, version: 0 });
       must(!error, 'No se pudo iniciar la partida');
       await admin.from('rooms').update({ status: 'playing' }).eq('id', room.id);
@@ -108,6 +109,7 @@ async function handle(uid: string, b: any) {
       must(b.action && ACTIONS.includes(b.action.type), `Acción desconocida: ${b.action?.type ?? 'sin tipo'}`);
       return await play(uid, b.roomId, b.actionId, b.action as Action);
     }
+    case 'tick': return await tick(uid, b.roomId);
     default: throw new Fail('Operación desconocida');
   }
 }
@@ -119,7 +121,11 @@ async function play(uid: string, roomId: string, actionId: string, action: Actio
   for (let attempt = 0; attempt < 4; attempt++) {
     const { data: gs } = await admin.from('game_states').select('state, version').eq('room_id', room.id).single();
     must(gs, 'No hay estado de partida', 404);
-    const next = applyAction(gs!.state, action, uid, room.config, rng); // lanza Error con el motivo si es ilegal
+    const now = Date.now();
+    // Si el tiempo ya venció (más allá de un margen por la red), primero se resuelve el vencimiento y la jugada tardía se rechaza.
+    const tm = gs!.state.timer;
+    if (tm && now > tm.deadline + TIMER_CONFIG.lateToleranceMs && gs!.state.phase !== 'over') { await tick(uid, roomId); throw new Fail('Se acabó el tiempo: la jugada llegó tarde'); }
+    const next = applyAction(gs!.state, action, uid, room.config, rng, now); // lanza Error con el motivo si es ilegal
     const ins = await admin.from('game_actions').insert({ room_id: room.id, action_id: actionId, user_id: uid, action, version: gs!.version + 1 });
     if (ins.error) { if (ins.error.code === '23505') return { ok: true, duplicate: true }; throw new Fail('No se pudo registrar la jugada'); }
     const { data: upd } = await admin.from('game_states')
@@ -132,6 +138,31 @@ async function play(uid: string, roomId: string, actionId: string, action: Actio
     await admin.from('game_actions').delete().eq('room_id', room.id).eq('action_id', actionId); // otro jugador se adelantó: reintentar
   }
   throw new Fail('Hubo mucha actividad simultánea, inténtalo otra vez', 409);
+}
+
+/**
+ * Vencimiento de temporizadores, decidido SOLO por el servidor. Cualquier miembro de la sala puede llamarlo (el cliente lo hace
+ * cuando ve vencer la cuenta, aunque el jugador activo esté desconectado); si no venció, no hace nada. El control de versión
+ * y la tabla de acciones evitan lanzamientos duplicados o cambios de turno incorrectos si coincide con una jugada manual.
+ */
+async function tick(uid: string, roomId: unknown) {
+  const room = await getRoom(roomId);
+  must((await members(room.id)).some((m) => m.user_id === uid), 'No participas en esta partida', 403);
+  if (room.status !== 'playing') return { ok: true, idle: true };
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data: gs } = await admin.from('game_states').select('state, version').eq('room_id', room.id).single();
+    must(gs, 'No hay estado de partida', 404);
+    const now = Date.now(); const t = gs!.state.timer;
+    if (!t || gs!.state.phase === 'over') return { ok: true, idle: true };
+    if (now < t.deadline) return { ok: true, waitMs: t.deadline - now };
+    const r = applyTimeout(gs!.state, room.config, rng, now);
+    const ins = await admin.from('game_actions').insert({ room_id: room.id, action_id: crypto.randomUUID(), user_id: r.actor, action: { type: 'timeout', deadline: t.deadline, ...r.action }, version: gs!.version + 1 });
+    if (ins.error) throw new Fail('No se pudo registrar el vencimiento');
+    const { data: upd } = await admin.from('game_states').update({ state: r.state, version: gs!.version + 1, updated_at: new Date().toISOString() }).eq('room_id', room.id).eq('version', gs!.version).select('version');
+    if (upd?.length) { if (r.state.phase === 'over') await admin.from('rooms').update({ status: 'finished' }).eq('id', room.id); return { ok: true, expired: true }; }
+    await admin.from('game_actions').delete().eq('room_id', room.id).eq('version', gs!.version + 1).eq('user_id', r.actor).filter('action->>type', 'eq', 'timeout');
+  }
+  return { ok: true, busy: true };
 }
 
 Deno.serve(async (req) => {

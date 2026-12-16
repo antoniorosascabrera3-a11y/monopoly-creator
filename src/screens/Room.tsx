@@ -33,7 +33,8 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-4">
       <div className="mb-4 flex items-center gap-3">
         <button className="btn !px-3 !py-1.5" onClick={() => go({ name: 'menu' })}>← Menú</button>
-        <h1 className="display text-2xl">Sala de espera</h1>
+        <h1 className="display text-2xl">{room.name || 'Sala de espera'}</h1>
+        <span className="chip">{room.is_public ? 'Pública' : 'Privada'}</span>
       </div>
 
       <div className="panel mb-4 p-4 text-center">
@@ -57,7 +58,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
               </li>
             ))}
           </ul>
-          <p className="muted mt-3 text-xs">Dinero inicial ${r.startMoney} · Salida ${r.goSalary} · {r.auctions ? 'con' : 'sin'} subastas · {r.mortgages ? 'con' : 'sin'} hipotecas{r.maxTurns ? ` · máx. ${r.maxTurns} rondas` : ''}</p>
+          <p className="muted mt-3 text-xs">Dinero inicial ${r.startMoney} · Salida ${r.goSalary} · {r.auctions ? 'con' : 'sin'} subastas · {r.mortgages ? 'con' : 'sin'} hipotecas{r.maxTurns ? ` · máx. ${r.maxTurns} rondas` : ''} · lanzar {r.rollSeconds ? `${r.rollSeconds} s` : 'sin límite'} · gestionar {r.manageSeconds ? `${r.manageSeconds} s` : 'sin límite'}{r.specialCards ? ' · cartas especiales' : ''}</p>
         </div>
 
         <div className="panel p-4">

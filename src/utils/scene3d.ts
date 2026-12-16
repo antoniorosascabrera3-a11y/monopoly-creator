@@ -170,7 +170,48 @@ export class GameScene {
     this.syncDice(rollKey);
     this.syncPlayers();
     this.syncBuildings();
+    this.syncFx();
     this.requestRender();
+  }
+
+  /* ───────── Explosiones (Bazooka) ───────── */
+  private fxSeen: number | null = null;
+  private bursts: { t0: number; pts: THREE.Points; flash: THREE.Mesh; vel: Float32Array }[] = [];
+  private syncFx() {
+    const fx = this.state!.fx;
+    if (this.fxSeen === null) { this.fxSeen = fx?.id ?? 0; return; } // al abrir/reconectar no se repiten animaciones viejas
+    if (!fx || fx.id <= this.fxSeen) return;
+    this.fxSeen = fx.id;
+    if (fx.kind === 'use' && fx.special === 'bazooka') {
+      const tiles = [...new Set(fx.tiles ?? [])];
+      // sin casas destruidas igual se ve el impacto en las fichas de los rivales
+      const spots = tiles.length ? tiles.map((i) => tileCenter(i)) : fx.targets.map((id) => this.tokens.get(id)?.pos).filter(Boolean).map((v) => ({ x: v!.x, z: v!.z }));
+      spots.forEach((c, k) => this.burst(c.x, c.z, k * 180));
+    }
+  }
+  private burst(x: number, z: number, delay: number) {
+    const N = 60; const g = new THREE.BufferGeometry(); const pos = new Float32Array(N * 3); const vel = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) { const a = Math.random() * Math.PI * 2, u = Math.random(), sp = 90 + Math.random() * 260; vel[i * 3] = Math.cos(a) * sp * (1 - u * 0.4); vel[i * 3 + 1] = 120 + Math.random() * 300 * u; vel[i * 3 + 2] = Math.sin(a) * sp * (1 - u * 0.4); }
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffa21f, size: 16, transparent: true, depthWrite: false, sizeAttenuation: true })); pts.frustumCulled = false; pts.position.set(x, BOARD_TOP_Y + 10, z); pts.visible = false;
+    const flash = new THREE.Mesh(new THREE.SphereGeometry(40, 16, 12), new THREE.MeshBasicMaterial({ color: 0xfff1b0, transparent: true, opacity: 0 })); flash.position.copy(pts.position); flash.visible = false;
+    this.own(pts); this.own(flash); this.scene.add(pts, flash);
+    this.bursts.push({ t0: performance.now() + delay, pts, flash, vel });
+  }
+  private updateBursts(now: number) {
+    let busy = false;
+    this.bursts = this.bursts.filter((b) => {
+      const k = (now - b.t0) / 1100;
+      if (k < 0) { busy = true; return true; }
+      if (k >= 1) { this.scene.remove(b.pts, b.flash); b.pts.geometry.dispose(); (b.pts.material as THREE.Material).dispose(); b.flash.geometry.dispose(); (b.flash.material as THREE.Material).dispose(); return false; }
+      b.pts.visible = b.flash.visible = true; const t = k * 1.1;
+      const p = b.pts.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < p.count; i++) { p.setXYZ(i, b.vel[i * 3] * t, b.vel[i * 3 + 1] * t - 520 * t * t, b.vel[i * 3 + 2] * t); }
+      p.needsUpdate = true; (b.pts.material as THREE.PointsMaterial).opacity = 1 - k; (b.pts.material as THREE.PointsMaterial).color.setHSL(0.1 - k * 0.08, 1, 0.55);
+      b.flash.scale.setScalar(1 + k * 3.2); (b.flash.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.9 - k * 1.6);
+      busy = true; return true;
+    });
+    return busy;
   }
 
   setView(p: ViewPreset, animate = true) {
@@ -300,6 +341,7 @@ export class GameScene {
     const dt = Math.min(0.05, Math.max(0.001, (now - (this.last || now - 16)) / 1000)); this.last = now;
     const tokBusy = this.updateTokens(now, dt), diceBusy = this.updateDice(now);
     let busy = tokBusy || diceBusy || now < this.holdUntil;
+    busy = this.updateBursts(now) || busy;
     busy = this.updateCamera(now) || busy;
     busy = this.updateFollow(now, dt) || busy;
     this.controls.update(); this.clampCamera();
@@ -472,7 +514,12 @@ export class GameScene {
       if (!tk.placed) { tk.placed = true; tk.pos.copy(fin); tk.yaw = tk.yawTarget = tk.finalYaw; tk.scale = tk.scaleTarget; tk.lastTile = p.pos; return; }
       if (tk.lastTile !== p.pos) {
         const d = (p.pos - tk.lastTile + 40) % 40;
-        if (d >= 1 && d <= 12) {
+        const mv = s.move;
+        if (mv && mv.pl === p.id && mv.from === tk.lastTile && mv.to === p.pos && mv.steps >= 1 && mv.steps <= 24) {
+          // movimiento conocido por el servidor (también hacia atrás con Antidado y hasta 24 pasos con Paso Doble)
+          for (let k = 1; k < mv.steps; k++) tk.path.push({ pos: slotVec((((tk.lastTile + mv.dir * k) % 40) + 40) % 40), dur: HOP_MS, arc: 14 });
+          tk.path.push({ pos: fin, dur: HOP_MS, arc: 14 });
+        } else if (d >= 1 && d <= 12) {
           for (let k = 1; k < d; k++) tk.path.push({ pos: slotVec((tk.lastTile + k) % 40), dur: HOP_MS, arc: 14 });
           tk.path.push({ pos: fin, dur: HOP_MS, arc: 14 });
         } else tk.path.push({ pos: fin, dur: 650, arc: 90 }); // salto (cárcel, carta…)
@@ -548,6 +595,7 @@ export class GameScene {
     if (!dv || (!first && !changed)) return;
     const now = performance.now();
     this.dice.forEach((d, i) => {
+      if (dv[i] === 0) { d.anim = null; d.group.visible = false; d.shadow.visible = false; return; } // Antidado: un solo dado
       const jitter = () => (Math.random() - 0.5) * 50;
       d.rest.set(DICE_REST[i][0] + jitter(), BOARD_TOP_Y + DICE_SIZE / 2, DICE_REST[i][1] + jitter());
       const qFinal = this.qForValue(dv[i], (Math.random() - 0.5) * 1.0);

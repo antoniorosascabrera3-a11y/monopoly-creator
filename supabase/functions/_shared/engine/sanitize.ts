@@ -1,11 +1,14 @@
 import type { Card, CardEffect, Config, Rules, Tile } from './types.ts';
 import { classicConfig } from './defaults.ts';
+import { TIMER_CONFIG } from './specials.ts';
 
 const EFFECTS: CardEffect[] = ['money', 'moveTo', 'moveBack', 'jailFree', 'goToJail', 'collectFromAll', 'payAll'];
 const num = (v: unknown, min: number, max: number, def: number) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : def;
 };
+/** Segundos de un temporizador: 0 = desactivado; si no, entre el mínimo y el máximo. */
+const secs = (v: unknown, def: number) => { const n = Number(v); if (!Number.isFinite(n)) return def; const r = Math.round(n); return r <= 0 ? 0 : Math.min(TIMER_CONFIG.maxSeconds, Math.max(TIMER_CONFIG.minSeconds, r)); };
 const str = (v: unknown, max: number, def: string) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : def);
 
 /** Valida y normaliza una configuración recibida del cliente. Nunca confía en ella. */
@@ -42,6 +45,9 @@ export function sanitizeConfig(raw: any): Config {
     maxJailTurns: num(rr.maxJailTurns, 1, 10, d.maxJailTurns),
     maxDoubles: num(rr.maxDoubles, 2, 10, d.maxDoubles),
     maxTurns: num(rr.maxTurns, 0, 1000, d.maxTurns),
+    rollSeconds: secs(rr.rollSeconds, d.rollSeconds),
+    manageSeconds: secs(rr.manageSeconds, d.manageSeconds),
+    specialCards: typeof rr.specialCards === 'boolean' ? rr.specialCards : d.specialCards,
   };
 
   const cards: Card[] = [];
