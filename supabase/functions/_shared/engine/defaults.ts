@@ -88,6 +88,7 @@ export const classicRules = () => ({
   startMoney: 1500, goSalary: 200, goLandBonus: 0, auctions: true, mortgages: true,
   jailFine: 50, maxJailTurns: 3, maxDoubles: 3, maxTurns: 0,
   rollSeconds: TIMER_CONFIG.defaultRollSeconds, manageSeconds: TIMER_CONFIG.defaultManageSeconds, specialCards: true,
+  specialLevel: 'normal' as const, events: false, eventEvery: 5, targetWealth: 0, survival: false, botReplace: false, mode: 'classic',
 });
 
 export const classicConfig = (): Config => ({ board: classicBoard(), cards: classicCards(), rules: classicRules() });

@@ -1,6 +1,8 @@
-import type { Action, Config, Fx, GameState, Player, PlayerInit, Tile, Trade } from './types.ts';
+import type { Action, Config, Fx, GameState, Player, PlayerInit, Stats, Tile, Trade } from './types.ts';
+import { EVENT_CONFIG, EVENT_PARAMS, type EventKind } from './events.ts';
+import { botStep, BOT_THINK_MS } from './bots.ts';
 import { JAIL } from './defaults.ts';
-import { SPECIALS, SPECIAL_CONFIG, SPECIAL_IDS, TIMER_CONFIG, type SpecialId } from './specials.ts';
+import { OFFENSIVE, SPECIALS, SPECIAL_CONFIG, SPECIAL_IDS, SPECIAL_LEVELS, TIMER_CONFIG, type SpecialId } from './specials.ts';
 
 type Rng = () => number;
 const err = (m: string): never => { throw new Error(m); };
@@ -18,25 +20,38 @@ const money = (n: number) => `$${n}`;
 
 export function createGame(init: PlayerInit[], cfg: Config, rng: Rng, now = 0): GameState {
   const shuffle = <T>(a: T[]) => { const r = [...a]; for (let i = r.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [r[i], r[j]] = [r[j], r[i]]; } return r; };
-  const players: Player[] = shuffle(init).map((p) => ({ ...p, money: cfg.rules.startMoney, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, bankrupt: false, specials: [], potLeft: 0, doubleRent: false, rollMod: null }));
+  const players: Player[] = shuffle(init).map((p) => ({ ...p, money: cfg.rules.startMoney, pos: 0, inJail: false, jailTurns: 0, jailCards: 0, bankrupt: false, specials: [], potLeft: 0, doubleRent: false, rollMod: null, idle: 0, frozen: false, audit: null, investLeft: 0, mirror: false, loan: null, st: newStats(cfg.rules.startMoney) }));
   const ids = (d: 'chance' | 'chest') => shuffle(cfg.cards.filter((c) => c.deck === d).map((c) => c.id));
   const s: GameState = {
     players, turn: 0, phase: 'roll', dice: null, doubles: 0, extra: false, props: {},
     decks: { chance: ids('chance'), chest: ids('chest') }, debt: null, auction: null,
     log: [`Empieza la partida. Turno de ${players[0].name}.`], winner: null, turnCount: 0, seq: 0, trade: null,
-    timer: null, move: null, fx: null, rollKind: null,
+    timer: null, move: null, fx: null, rollKind: null, round: 0, hist: [], elim: [], income: {}, event: null, destroyed: {},
   };
+  s.hist!.push({ r: 0, w: Object.fromEntries(players.map((p) => [p.id, p.money])) });
   armTimer({ ...s, timer: null }, s, cfg, now);
   return s;
 }
 
 /** Estados guardados antes de las cartas especiales no traen los campos nuevos: se completan sin cambiar nada más. */
 function normalize(s: GameState) {
-  for (const p of s.players) { p.specials ??= []; p.potLeft ??= 0; p.doubleRent ??= false; p.rollMod ??= null; }
-  s.timer ??= null; s.move ??= null; s.fx ??= null; s.rollKind ??= null;
+  for (const p of s.players) { p.specials ??= []; p.potLeft ??= 0; p.doubleRent ??= false; p.rollMod ??= null; p.idle ??= 0; p.frozen ??= false; p.audit ??= null; p.investLeft ??= 0; p.mirror ??= false; p.loan ??= null; p.st ??= newStats(p.money); }
+  s.timer ??= null; s.move ??= null; s.fx ??= null; s.rollKind ??= null; s.round ??= 0; s.hist ??= []; s.elim ??= []; s.income ??= {}; s.event ??= null; s.destroyed ??= {};
 }
+const newStats = (money: number): Stats => ({ rent: 0, paid: 0, spent: 0, bought: 0, trades: 0, cards: 0, biggest: 0, jail: 0, houses: 0, hotels: 0, minMoney: money, maxProps: 0, maxHotels: 0, groups: 0, wasLast: false });
+const S = (p: Player): Stats => (p.st ??= newStats(p.money));
+
+/** Multiplicadores de los eventos económicos activos. */
+export const eventRentMult = (s: GameState) => (s.event?.kind === 'crisis' ? EVENT_PARAMS.rentCrisis : s.event?.kind === 'boom' ? EVENT_PARAMS.rentBoom : 1);
+/** Precio de compra con el festival de inversiones. */
+export const priceFor = (s: GameState, cfg: Config, i: number) => Math.floor((cfg.board[i].price ?? 0) * (s.event?.kind === 'festival' ? EVENT_PARAMS.festival : 1));
+/** Costo de construir una casa con el subsidio de construcción. */
+export const buildCost = (s: GameState, cfg: Config, i: number) => Math.floor((cfg.board[i].houseCost ?? 0) * (s.event?.kind === 'subsidy' ? EVENT_PARAMS.buildSubsidy : 1));
 
 export function rentFor(s: GameState, cfg: Config, i: number, diceSum: number): number {
+  return Math.floor(baseRent(s, cfg, i, diceSum) * eventRentMult(s));
+}
+function baseRent(s: GameState, cfg: Config, i: number, diceSum: number): number {
   const t = cfg.board[i]; const o = s.props[i];
   if (!o || o.mortgaged) return 0;
   const owned = (type: Tile['type']) => cfg.board.reduce((n, x, k) => n + (x.type === type && s.props[k]?.owner === o.owner ? 1 : 0), 0);
@@ -69,7 +84,7 @@ function charge(s: GameState, payerId: string, amount: number, creditor: string 
 }
 
 function sendToJail(s: GameState, p: Player) {
-  p.pos = JAIL; p.inJail = true; p.jailTurns = 0; s.extra = false;
+  p.pos = JAIL; p.inJail = true; p.jailTurns = 0; s.extra = false; S(p).jail++;
   log(s, `${p.name} va a la cárcel.`);
 }
 
@@ -98,7 +113,7 @@ function land(s: GameState, cfg: Config, rng: Rng, depth: number) {
         log(s, `¡La Death Note multiplica el alquiler de ${p.name}!`);
       }
       log(s, `${p.name} paga ${money(rent)} de alquiler a ${pl(s, o.owner).name} por ${t.name}.`);
-      if (charge(s, p.id, rent, o.owner, undefined, true)) { potBonus(s, o.owner, rent); settle(s); }
+      if (charge(s, p.id, rent, o.owner, undefined, true)) { rentStats(s, p.id, o.owner, p.pos, rent); potBonus(s, o.owner, rent); settle(s); }
       return;
     }
     case 'tax':
@@ -115,9 +130,9 @@ function land(s: GameState, cfg: Config, rng: Rng, depth: number) {
 
 function drawCard(s: GameState, cfg: Config, rng: Rng, kind: 'chance' | 'chest', depth: number) {
   const p = cur(s); const deck = s.decks[kind];
-  if (kind === 'chest' && cfg.rules.specialCards !== false && p.specials.length < SPECIAL_CONFIG.maxHeld && rng() < SPECIAL_CONFIG.drawChance) {
-    const sp = pickSpecial(rng); p.specials.push(sp);
-    s.fx = { id: (s.fx?.id ?? 0) + 1, kind: 'draw', player: p.id, special: sp };
+  if (kind === 'chest' && cfg.rules.specialCards !== false && p.specials.length < SPECIAL_CONFIG.maxHeld && rng() < SPECIAL_LEVELS[cfg.rules.specialLevel ?? 'normal'].chance) {
+    const sp = pickSpecial(rng, cfg.rules.specialLevel === 'safe'); p.specials.push(sp);
+    s.fx = { id: (s.fx?.id ?? 0) + 1, kind: 'draw', player: p.id, deck: 'chest', special: sp };
     log(s, `${p.name} saca la carta especial ${SPECIALS[sp].name} del Cofre de Comunidad y la guarda.`);
     return settle(s);
   }
@@ -125,7 +140,7 @@ function drawCard(s: GameState, cfg: Config, rng: Rng, kind: 'chance' | 'chest',
   const card = id ? cfg.cards.find((c) => c.id === id) : undefined;
   if (!card) return settle(s);
   log(s, `${p.name} saca una carta: ${card.text}`);
-  if (kind === 'chest') s.fx = { id: (s.fx?.id ?? 0) + 1, kind: 'draw', player: p.id, text: card.text };
+  s.fx = { id: (s.fx?.id ?? 0) + 1, kind: 'draw', player: p.id, deck: kind, text: card.text };
   if (card.effect !== 'jailFree') deck.push(card.id);
   const others = alive(s).filter((o) => o.id !== p.id);
   switch (card.effect) {
@@ -152,9 +167,9 @@ function drawCard(s: GameState, cfg: Config, rng: Rng, kind: 'chance' | 'chest',
 
 function eliminate(s: GameState, pid: string, creditor: string | null) {
   const p = pl(s, pid);
-  p.bankrupt = true;
+  p.bankrupt = true; s.elim!.push(pid);
   if (creditor) pl(s, creditor).money += p.money;
-  p.money = 0; p.jailCards = 0; p.specials = []; p.potLeft = 0; p.doubleRent = false; p.rollMod = null;
+  p.money = 0; p.jailCards = 0; p.specials = []; p.potLeft = 0; p.doubleRent = false; p.rollMod = null; p.loan = null; p.mirror = false; p.frozen = false;
   for (const [k, o] of Object.entries(s.props)) {
     if (o.owner !== pid) continue;
     if (creditor) s.props[+k] = { owner: creditor, houses: 0, mortgaged: o.mortgaged };
@@ -166,10 +181,21 @@ function eliminate(s: GameState, pid: string, creditor: string | null) {
   if (left.length === 1) { s.winner = left[0].id; s.phase = 'over'; log(s, `¡${left[0].name} gana la partida!`); }
 }
 
-function advance(s: GameState, cfg: Config) {
+function advance(s: GameState, cfg: Config, rng: Rng) {
+  const prevIdx = s.turn; const prev = cur(s);
+  if (prev.frozen === 'active') prev.frozen = false; // la Congelación dura todo el turno del afectado
+  prev.audit = null;
   do { s.turn = (s.turn + 1) % s.players.length; } while (cur(s).bankrupt);
   s.phase = 'roll'; s.doubles = 0; s.extra = false; s.dice = null; s.turnCount++; s.trade = null; s.rollKind = null;
   if (cur(s).potLeft > 0) cur(s).potLeft--; // Pot of Gold: un turno propio menos
+  if ((cur(s).investLeft ?? 0) > 0) cur(s).investLeft!--;
+  if (cur(s).frozen === 'pending') cur(s).frozen = 'active';
+  if (s.turn <= prevIdx) { s.round = (s.round ?? 0) + 1; roundTick(s, cfg, rng); }
+  const np = cur(s);
+  if (np.loan) { // Banco de emergencia: se cobra al empezar el turno número 5
+    np.loan.left--;
+    if (np.loan.left <= 0) { const amt = np.loan.amount; np.loan = null; log(s, `${np.name} debe devolver el préstamo del banco: ${money(amt)}.`); if (!charge(s, np.id, amt, null)) s.debt!.turnStart = true; }
+  }
   const max = cfg.rules.maxTurns;
   if (max > 0 && s.turnCount >= max * s.players.length) {
     const best = alive(s).sort((a, b) => netWorth(s, cfg, b) - netWorth(s, cfg, a))[0];
@@ -178,13 +204,41 @@ function advance(s: GameState, cfg: Config) {
   } else log(s, `Turno de ${cur(s).name}.`);
 }
 
+function roundTick(s: GameState, cfg: Config, rng: Rng) {
+  const al = alive(s); const net = Object.fromEntries(al.map((p) => [p.id, netWorth(s, cfg, p)]));
+  s.hist!.push({ r: s.round!, w: net }); if (s.hist!.length > 150) s.hist!.shift();
+  if (al.length >= 3) { const last = al.reduce((a, b) => (net[a.id] <= net[b.id] ? a : b)); S(last).wasLast = true; }
+  if (s.event && s.round! >= s.event.until) s.event = null;
+  if (cfg.rules.events && cfg.rules.eventEvery > 0 && s.round! % cfg.rules.eventEvery === 0 && !s.event) startEvent(s, cfg, rng, net);
+}
+function startEvent(s: GameState, cfg: Config, rng: Rng, net: Record<string, number>) {
+  const kinds = Object.keys(EVENT_CONFIG) as EventKind[]; const total = kinds.reduce((n, k) => n + EVENT_CONFIG[k].weight, 0);
+  let r = rng() * total; let kind = kinds[0]; for (const k of kinds) { r -= EVENT_CONFIG[k].weight; if (r < 0) { kind = k; break; } }
+  const ev = EVENT_CONFIG[kind]; log(s, `Evento: ${ev.name}. ${ev.text}`);
+  s.fx = { id: (s.fx?.id ?? 0) + 1, kind: 'event', event: kind };
+  if (ev.rounds > 0) s.event = { kind, until: s.round! + ev.rounds };
+  if (kind === 'taxDay') {
+    const pct = EVENT_PARAMS.taxPct + (cfg.rules.survival ? EVENT_PARAMS.taxPctGrowthSurvival * Math.floor(s.round! / Math.max(1, cfg.rules.eventEvery)) : 0);
+    for (const p of alive(s)) p.money -= Math.floor((p.money * pct) / 100);
+    log(s, `Todos pagan ${pct} % de su dinero al banco.`);
+  }
+  if (kind === 'lottery') { const w = alive(s).reduce((a, b) => (net[a.id] <= net[b.id] ? a : b)); w.money += EVENT_PARAMS.lotteryPrize; log(s, `${w.name} gana ${money(EVENT_PARAMS.lotteryPrize)} de la lotería bancaria.`); }
+}
+const rentStats = (s: GameState, payer: string, owner: string, tile: number, rent: number) => {
+  S(pl(s, payer)).paid += rent; S(pl(s, owner)).rent += rent; S(pl(s, owner)).biggest = Math.max(S(pl(s, owner)).biggest, rent); s.income![tile] = (s.income![tile] ?? 0) + rent;
+};
+function bought(s: GameState, p: Player, price: number) {
+  S(p).spent += price; S(p).bought++; S(p).biggest = Math.max(S(p).biggest, price);
+  if ((p.investLeft ?? 0) > 0) { const back = Math.floor((price * SPECIAL_CONFIG.smartInvest.refundPct) / 100); p.money += back; log(s, `Inversión inteligente: ${p.name} recupera ${money(back)}.`); }
+}
+
 function finishAuction(s: GameState) {
   const a = s.auction!;
   if (a.active.length === 0) { log(s, 'Nadie pujó. La propiedad sigue libre.'); s.auction = null; return settle(s); }
   if (a.active.length === 1 && a.leader === a.active[0]) {
     const w = pl(s, a.leader);
     w.money -= a.bid; s.props[a.tile] = { owner: w.id, houses: 0, mortgaged: false };
-    log(s, `${w.name} gana la subasta por ${money(a.bid)}.`);
+    log(s, `${w.name} gana la subasta por ${money(a.bid)}.`); bought(s, w, a.bid);
     s.auction = null; return settle(s);
   }
   a.idx %= a.active.length;
@@ -213,9 +267,30 @@ function checkTrade(s: GameState, cfg: Config, t: Trade) {
   chk(t.give, t.from); chk(t.get, t.to);
 }
 
+/** Estadísticas que dependen del estado completo (mínimos, máximos, grupos). */
+function finalStats(s: GameState, cfg: Config) {
+  for (const p of s.players) {
+    const st = S(p); st.minMoney = Math.min(st.minMoney, p.money);
+    const mine = Object.entries(s.props).filter(([, o]) => o.owner === p.id);
+    st.maxProps = Math.max(st.maxProps, mine.length);
+    st.maxHotels = Math.max(st.maxHotels, mine.filter(([, o]) => o.houses === 5).length);
+    const colors = new Set(cfg.board.flatMap((t) => (t.type === 'property' && t.color ? [t.color] : [])));
+    st.groups = Math.max(st.groups, [...colors].filter((c) => ownsGroup(s, cfg, p.id, c)).length);
+  }
+}
+
 /** Aplica una acción. `now` (ms) solo sirve para fijar la cuenta atrás oficial; las reglas no dependen del reloj. */
 export function applyAction(prev: GameState, a: Action, actor: string, cfg: Config, rng: Rng, now = 0): GameState {
   const s = applyCore(prev, a, actor, cfg, rng);
+  const tw = cfg.rules.targetWealth; // Millonario: gana quien alcance el patrimonio objetivo
+  if (tw > 0 && s.phase !== 'over') {
+    const hit = alive(s).filter((p) => netWorth(s, cfg, p) >= tw).sort((x, y) => netWorth(s, cfg, y) - netWorth(s, cfg, x))[0];
+    if (hit) { s.winner = hit.id; s.phase = 'over'; log(s, `${hit.name} alcanza el patrimonio objetivo de ${money(tw)} y gana.`); }
+  }
+  finalStats(s, cfg);
+  if (s.phase !== 'over' && s.players.some((p) => p.bot) && !s.players.some((p) => !p.bot && !p.bankrupt)) { // sin humanos vivos la partida termina
+    const best = alive(s).sort((x, y) => netWorth(s, cfg, y) - netWorth(s, cfg, x))[0]; s.winner = best?.id ?? null; s.phase = 'over'; log(s, 'No quedan jugadores humanos: la partida termina.');
+  }
   armTimer(prev, s, cfg, now);
   return s;
 }
@@ -224,7 +299,7 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
   const s: GameState = structuredClone(prev); normalize(s);
   need(s.phase !== 'over', 'La partida ya terminó');
   const me = pl(s, actor);
-  need(!me.bankrupt, 'Estás eliminado');
+  need(!me.bankrupt, 'Estás eliminado'); me.idle = 0; // cualquier jugada propia cuenta como presencia
   const isTurn = cur(s).id === actor;
   const p = cur(s);
   const ownTile = (i: unknown) => {
@@ -243,6 +318,13 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
         s.dice = [d, 0]; s.extra = false;
         log(s, `${p.name} usa Antidado: saca ${d} y retrocede ${d} casilla${d === 1 ? '' : 's'}.`);
         moveTo(s, cfg, rng, (((p.pos - d) % 40) + 40) % 40, false, 0, -1);
+        return done(s);
+      }
+      if (mod === 'precise') { // Dado de precisión: un solo dado con el valor elegido; avanza, sin dobles
+        const d = Math.min(6, Math.max(1, p.rollValue ?? 1)); p.rollValue = undefined;
+        s.dice = [d, 0]; s.extra = false;
+        log(s, `${p.name} usa Dado de precisión: elige ${d} y avanza ${d} casilla${d === 1 ? '' : 's'}.`);
+        moveTo(s, cfg, rng, (p.pos + d) % 40, true);
         return done(s);
       }
       const d1 = die(rng), d2 = die(rng), dbl = d1 === d2;
@@ -271,10 +353,10 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
     }
     case 'buy': {
       need(isTurn && s.phase === 'buy', 'No puedes comprar ahora');
-      const t = cfg.board[p.pos]; const price = t.price ?? 0;
+      const t = cfg.board[p.pos]; const price = priceFor(s, cfg, p.pos);
       need(p.money >= price, 'No tienes dinero suficiente');
       p.money -= price; s.props[p.pos] = { owner: p.id, houses: 0, mortgaged: false };
-      log(s, `${p.name} compra ${t.name} por ${money(price)}.`); settle(s); return done(s);
+      log(s, `${p.name} compra ${t.name} por ${money(price)}.`); bought(s, p, price); settle(s); return done(s);
     }
     case 'decline': {
       need(isTurn && s.phase === 'buy', 'No hay nada que rechazar');
@@ -305,6 +387,7 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
     }
     case 'build': {
       need(isTurn && (s.phase === 'roll' || s.phase === 'end'), 'No puedes construir ahora');
+      need(s.event?.kind !== 'freeze', 'Congelamiento inmobiliario: no se puede construir esta ronda');
       const { i, t, o } = ownTile(a.tile);
       need(t.type === 'property', 'Solo se construye en propiedades de color');
       need(ownsGroup(s, cfg, actor, t.color), 'Necesitas todo el grupo de color');
@@ -312,8 +395,8 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
       need(g.every((k) => !s.props[k].mortgaged), 'Hay propiedades hipotecadas en el grupo');
       need(o.houses < 5, 'Ya tiene hotel');
       need(g.every((k) => s.props[k].houses >= o.houses), 'Construye de forma pareja en el grupo');
-      const cost = t.houseCost ?? 0; need(p.money >= cost, 'No tienes dinero suficiente');
-      p.money -= cost; o.houses++;
+      const cost = buildCost(s, cfg, i); need(p.money >= cost, 'No tienes dinero suficiente');
+      p.money -= cost; o.houses++; S(p).spent += cost; S(p).biggest = Math.max(S(p).biggest, cost); if (o.houses === 5) S(p).hotels++; else S(p).houses++;
       log(s, `${p.name} construye ${o.houses === 5 ? 'un hotel' : 'una casa'} en ${t.name} (${money(cost)}).`); void i; return done(s);
     }
     case 'sell': {
@@ -358,31 +441,34 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
     case 'payDebt': {
       const d = s.debt; need(s.phase === 'debt' && d && d.payer === actor, 'No tienes deudas pendientes');
       need(me.money >= d!.amount, 'Aún no tienes dinero suficiente: vende o hipoteca propiedades');
-      me.money -= d!.amount; if (d!.creditor) pl(s, d!.creditor).money += d!.amount;
-      s.debt = null; log(s, `${me.name} salda su deuda.`);
-      if (d!.rent && d!.creditor) potBonus(s, d!.creditor, d!.amount);
-      if (d!.move !== undefined) moveTo(s, cfg, rng, (p.pos + d!.move) % 40, true); else settle(s);
+      payOff(s, cfg, rng, me, d!);
       return done(s);
     }
     case 'bankrupt': {
       const d = s.debt; need(s.phase === 'debt' && d && d.payer === actor, 'Solo puedes declararte en bancarrota con una deuda pendiente');
+      const lc = me.specials.indexOf('lastChance'); const short = d!.amount - me.money;
+      if (lc >= 0 && short <= SPECIAL_CONFIG.lastChance.aid) { // Última oportunidad: ayuda limitada del banco, una sola vez
+        me.specials.splice(lc, 1); me.money += short; S(me).cards++;
+        log(s, `Última oportunidad: el banco le da ${money(short)} a ${me.name} y evita su bancarrota.`);
+        payOff(s, cfg, rng, me, d!); return done(s);
+      }
       eliminate(s, actor, d!.creditor); s.debt = null;
-      if (s.phase !== 'over') advance(s, cfg);
+      if (s.phase !== 'over') advance(s, cfg, rng);
       return done(s);
     }
     case 'endTurn': {
       need(isTurn && s.phase === 'end', 'No puedes terminar el turno ahora');
-      advance(s, cfg); return done(s);
+      advance(s, cfg, rng); return done(s);
     }
     case 'resign': {
       need(s.phase !== 'auction', 'No puedes abandonar durante una subasta');
-      eliminate(s, actor, null);
-      if (s.phase !== 'over' && isTurn) { s.debt = null; advance(s, cfg); }
+      (s.left ??= []).push(actor); eliminate(s, actor, null);
+      if (s.phase !== 'over' && isTurn) { s.debt = null; advance(s, cfg, rng); }
       return done(s);
     }
     case 'useSpecial': {
       const why = specialBlock(s, cfg, actor, a.card); need(!why, why ?? '');
-      useSpecial(s, cfg, me, a);
+      useSpecial(s, cfg, rng, me, a);
       return done(s);
     }
     case 'propose': {
@@ -394,13 +480,18 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
       checkTrade(s, cfg, tr); s.trade = tr;
       log(s, `${p.name} le propone un trato a ${pl(s, tr.to).name}.`); return done(s);
     }
+    case 'counterTrade': { // el receptor responde con otra oferta (los papeles se invierten)
+      const old = s.trade; need(old && old.to === actor, 'No tienes ofertas pendientes'); need(s.phase !== 'auction', 'No durante una subasta');
+      const tr: Trade = { from: actor, to: old!.from, giveMoney: a.giveMoney, getMoney: a.getMoney, give: [...(a.give ?? [])], get: [...(a.get ?? [])] };
+      checkTrade(s, cfg, tr); s.trade = tr; log(s, `${me.name} responde con una contraoferta a ${pl(s, tr.to).name}.`); return done(s);
+    }
     case 'acceptTrade': {
       const tr = s.trade; need(tr && tr.to === actor, 'No tienes ofertas pendientes'); need(s.phase !== 'auction', 'No durante una subasta');
       checkTrade(s, cfg, tr!);
       const from = pl(s, tr!.from), to = pl(s, tr!.to);
       from.money += tr!.getMoney - tr!.giveMoney; to.money += tr!.giveMoney - tr!.getMoney;
       tr!.give.forEach((i) => (s.props[i].owner = to.id)); tr!.get.forEach((i) => (s.props[i].owner = from.id));
-      s.trade = null; log(s, `${to.name} acepta el trato de ${from.name}.`); return done(s);
+      s.trade = null; S(from).trades++; S(to).trades++; log(s, `${to.name} acepta el trato de ${from.name}.`); return done(s);
     }
     case 'rejectTrade': { need(s.trade && s.trade.to === actor, 'No tienes ofertas pendientes'); s.trade = null; log(s, `${me.name} rechaza el trato.`); return done(s); }
     case 'cancelTrade': { need(s.trade && s.trade.from === actor, 'No tienes ofertas enviadas'); s.trade = null; log(s, `${me.name} cancela su oferta.`); return done(s); }
@@ -410,13 +501,22 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
 
 function done(s: GameState, _?: unknown): GameState { s.seq++; return s; }
 
+function payOff(s: GameState, cfg: Config, rng: Rng, me: Player, d: NonNullable<GameState['debt']>) {
+  me.money -= d.amount; if (d.creditor) pl(s, d.creditor).money += d.amount;
+  s.debt = null; log(s, `${me.name} salda su deuda.`);
+  if (d.rent && d.creditor) { rentStats(s, me.id, d.creditor, me.pos, d.amount); potBonus(s, d.creditor, d.amount); }
+  if (d.turnStart) { s.phase = 'roll'; return; }
+  if (d.move !== undefined) moveTo(s, cfg, rng, (cur(s).pos + d.move) % 40, true); else settle(s);
+}
+
 /* ───────── Cartas especiales ───────── */
 
-function pickSpecial(rng: Rng): SpecialId {
-  const total = SPECIAL_IDS.reduce((n, id) => n + SPECIAL_CONFIG.weights[id], 0);
+function pickSpecial(rng: Rng, safe = false): SpecialId {
+  const ids = safe ? SPECIAL_IDS.filter((i) => !OFFENSIVE.includes(i)) : SPECIAL_IDS;
+  const total = ids.reduce((n, id) => n + SPECIAL_CONFIG.weights[id], 0);
   let r = rng() * total;
-  for (const id of SPECIAL_IDS) { r -= SPECIAL_CONFIG.weights[id]; if (r < 0) return id; }
-  return SPECIAL_IDS[0];
+  for (const id of ids) { r -= SPECIAL_CONFIG.weights[id]; if (r < 0) return id; }
+  return ids[0];
 }
 
 /** Pot of Gold: el banco añade un porcentaje extra a cada alquiler cobrado (el rival paga lo de siempre). */
@@ -444,9 +544,46 @@ export function specialBlock(s: GameState, cfg: Config, actor: string, card: Spe
     if (me.inJail) return 'No disponible en la cárcel';
     if (me.rollMod) return 'Ya hay una carta de dados activa';
   }
+  if (card === 'precisionDie') {
+    if (s.phase !== 'roll') return 'Solo antes de lanzar los dados';
+    if (me.inJail) return 'No disponible en la cárcel';
+    if (me.rollMod) return 'Ya hay una carta de dados activa';
+  }
+  if (me.frozen === 'active') return 'Estás congelado: no puedes usar cartas este turno';
+  const others = s.players.filter((p) => !p.bankrupt && p.id !== actor);
+  if (card === 'swap') {
+    if (s.phase !== 'end') return 'Úsala después de lanzar (al final de tu movimiento)';
+    if (me.inJail) return 'No disponible en la cárcel';
+    if (!others.some((p) => !p.inJail)) return 'Ningún rival es intercambiable (cárcel)';
+  }
+  if (card === 'freeze' && !others.some((p) => p.frozen !== 'pending')) return 'Todos los rivales ya están congelados';
+  if (card === 'luckSteal' && !others.some((p) => (p.specials ?? []).length > 0)) return 'Ningún rival tiene cartas';
+  if (card === 'audit' && !others.length) return 'No hay rivales';
+  if (card === 'smartInvest' && (me.investLeft ?? 0) > 0) return 'Ya está activa';
+  if (card === 'mirror' && me.mirror) return 'Ya está activa';
+  if (card === 'emergencyBank' && me.loan) return 'Ya tienes un préstamo del banco';
+  if (card === 'repair') {
+    if (s.phase !== 'roll' && s.phase !== 'end') return 'Ahora no';
+    if (!repairTarget(s, cfg, me)) return 'No tienes casas destruidas que se puedan reconstruir';
+  }
+  if (card === 'lastChance') return 'Es pasiva: se usa sola cuando vas a quebrar';
   if (card === 'potOfGold' && (me.potLeft ?? 0) > 0) return 'Ya está activa';
-  if ((card === 'deathNote' || card === 'bazooka') && !s.players.some((p) => !p.bankrupt && p.id !== actor)) return 'No hay rivales';
+  if ((card === 'deathNote' || card === 'bazooka') && !others.length) return 'No hay rivales';
   void cfg; return null;
+}
+
+/** Casilla donde se puede reconstruir una casa destruida respetando las reglas de construcción. */
+function repairTarget(s: GameState, cfg: Config, me: Player, want?: number): number | null {
+  const list = s.destroyed?.[me.id] ?? [];
+  for (const i of want !== undefined ? [want] : list) {
+    const o = s.props[i], t = cfg.board[i];
+    if (!list.includes(i) || !o || o.owner !== me.id || t.type !== 'property' || o.houses >= 4) continue;
+    const g = groupIds(cfg, t.color);
+    if (!ownsGroup(s, cfg, me.id, t.color) || g.some((k) => s.props[k].mortgaged)) continue;
+    if (!g.every((k) => s.props[k].houses >= o.houses)) continue;
+    return i;
+  }
+  return null;
 }
 
 const circ = (a: number, b: number) => { const d = Math.abs(a - b) % 40; return Math.min(d, 40 - d); };
@@ -461,7 +598,7 @@ function nearestHouseTile(s: GameState, pid: string, pos: number): number | null
   return best;
 }
 
-function useSpecial(s: GameState, cfg: Config, me: Player, a: Extract<Action, { type: 'useSpecial' }>) {
+function useSpecial(s: GameState, cfg: Config, rng: Rng, me: Player, a: Extract<Action, { type: 'useSpecial' }>) {
   const idx = me.specials.indexOf(a.card);
   const rivals = (ids: unknown, min: number, max: number): Player[] => {
     need(Array.isArray(ids) && ids.length >= min && ids.length <= max, max === 1 ? 'Elige a un rival' : `Elige de ${min} a ${max} rivales`);
@@ -469,7 +606,9 @@ function useSpecial(s: GameState, cfg: Config, me: Player, a: Extract<Action, { 
     return list.map((id) => { const t = s.players.find((p) => p.id === id); need(t && !t.bankrupt && t.id !== me.id, 'Rival inválido'); return t as Player; });
   };
   const fx = (f: Omit<Extract<Fx, { kind: 'use' }>, 'id' | 'kind' | 'player' | 'special'>) => { s.fx = { id: (s.fx?.id ?? 0) + 1, kind: 'use', player: me.id, special: a.card, ...f }; };
-  let used = true;
+  let used = true; let reflected = false;
+  /** Espejo: el primer efecto ofensivo individual recibido vuelve al atacante (una vez, sin rebote). */
+  const mirrorOr = (t: Player): Player => { if (t.mirror) { t.mirror = false; reflected = true; log(s, `¡Espejo! ${t.name} devuelve el ataque a ${me.name}.`); return me; } return t; };
   switch (a.card) {
     case 'potOfGold':
       me.potLeft = SPECIAL_CONFIG.potOfGold.turns; fx({ targets: [] });
@@ -479,7 +618,7 @@ function useSpecial(s: GameState, cfg: Config, me: Player, a: Extract<Action, { 
     case 'pasoDoble':
       me.rollMod = 'double'; fx({ targets: [] }); log(s, `${me.name} activa Paso Doble: su próximo lanzamiento avanza el doble.`); break;
     case 'deathNote': {
-      const [t] = rivals(a.targets, 1, 1);
+      const [t0] = rivals(a.targets, 1, 1); const t = mirrorOr(t0);
       need(a.choice === 'rent' || a.choice === 'jail' || a.choice === 'money', 'Elige una de las tres condenas');
       let lost = 0;
       if (a.choice === 'rent') { t.doubleRent = true; log(s, `${me.name} escribe en la Death Note: ${t.name} pagará el doble en su próximo alquiler.`); }
@@ -491,10 +630,10 @@ function useSpecial(s: GameState, cfg: Config, me: Player, a: Extract<Action, { 
         lost = Math.floor((t.money * SPECIAL_CONFIG.deathNote.moneyLossPct) / 100); t.money -= lost;
         log(s, `${me.name} escribe en la Death Note: ${t.name} pierde ${money(lost)} (${SPECIAL_CONFIG.deathNote.moneyLossPct} % de su dinero).`);
       }
-      fx({ targets: [t.id], choice: a.choice, lost }); break;
+      fx({ targets: [t.id], choice: a.choice, lost, reflected }); break;
     }
     case 'bazooka': {
-      const ts = rivals(a.targets, 1, SPECIAL_CONFIG.bazooka.maxTargets);
+      const ts = rivals(a.targets, 1, SPECIAL_CONFIG.bazooka.maxTargets).map(mirrorOr);
       let lost = 0;
       for (const t of ts) { const l = Math.min(SPECIAL_CONFIG.bazooka.moneyLoss, t.money); t.money -= l; lost += l; }
       // Casas: primero una por rival (la más cercana a su ficha); si sobra cupo, más del rival que aún tenga.
@@ -504,16 +643,62 @@ function useSpecial(s: GameState, cfg: Config, me: Player, a: Extract<Action, { 
         for (const t of ts) {
           if (quota <= 0) break;
           const i = nearestHouseTile(s, t.id, t.pos); if (i === null) continue;
-          s.props[i].houses--; tiles.push(i); quota--; hit = true;
+          s.props[i].houses--; tiles.push(i); quota--; hit = true; (s.destroyed![t.id] ??= []).push(i);
         }
         if (!hit) break;
       }
       log(s, `${me.name} dispara el Bazooka contra ${ts.map((t) => t.name).join(' y ')}: ${money(lost)} perdidos y ${tiles.length} casa${tiles.length === 1 ? '' : 's'} destruida${tiles.length === 1 ? '' : 's'}${tiles.length ? ` (${[...new Set(tiles)].map((i) => cfg.board[i].name).join(', ')})` : ''}.`);
-      fx({ targets: ts.map((t) => t.id), tiles, lost }); break;
+      fx({ targets: ts.map((t) => t.id), tiles, lost, reflected }); break;
+    }
+    case 'swap': {
+      const [t0] = rivals(a.targets, 1, 1); need(!t0.inJail, 'Ese rival está en la cárcel');
+      if (t0.mirror) { t0.mirror = false; reflected = true; log(s, `¡Espejo! ${t0.name} anula el intercambio de ${me.name}.`); fx({ targets: [t0.id], reflected }); break; }
+      const pa = me.pos, pb = t0.pos; me.pos = pb; t0.pos = pa;
+      s.move = { n: (s.move?.n ?? 0) + 1, pl: me.id, from: pa, to: pb, dir: 1, steps: 99 };
+      log(s, `${me.name} intercambia su lugar con ${t0.name}.`);
+      fx({ targets: [t0.id] });
+      land(s, cfg, rng, 0); // solo se resuelve la casilla de quien activa la carta
+      break;
+    }
+    case 'freeze': {
+      const [t0] = rivals(a.targets, 1, 1); need(t0.frozen !== 'pending', 'Ese rival ya está congelado'); const t = mirrorOr(t0);
+      if (t.id === me.id) { me.frozen = 'pending'; } else t.frozen = 'pending';
+      log(s, `${t.name} no podrá usar cartas en su siguiente turno.`); fx({ targets: [t.id], reflected }); break;
+    }
+    case 'audit': {
+      const [t] = rivals(a.targets, 1, 1); me.audit = t.id;
+      log(s, `${me.name} audita las cartas de ${t.name}.`); fx({ targets: [t.id] }); break;
+    }
+    case 'smartInvest':
+      me.investLeft = SPECIAL_CONFIG.smartInvest.turns + 1; fx({ targets: [] });
+      log(s, `${me.name} activa Inversión inteligente: ${SPECIAL_CONFIG.smartInvest.refundPct} % de vuelta por compra durante ${SPECIAL_CONFIG.smartInvest.turns} turnos.`); break;
+    case 'repair': {
+      const i = repairTarget(s, cfg, me, a.tile); need(i !== null, 'Elige una casa destruida que se pueda reconstruir');
+      s.props[i!].houses++; s.destroyed![me.id] = (s.destroyed![me.id] ?? []).filter((k, j, arr) => !(k === i && arr.indexOf(k) === j));
+      log(s, `${me.name} reconstruye gratis una casa en ${cfg.board[i!].name}.`); fx({ targets: [], tiles: [i!] }); break;
+    }
+    case 'mirror':
+      me.mirror = true; fx({ targets: [] }); log(s, `${me.name} activa el Espejo.`); break;
+    case 'precisionDie': {
+      const v = a.value; need(Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 6, 'Elige un valor del 1 al 6');
+      me.rollMod = 'precise'; me.rollValue = v; fx({ targets: [] }); log(s, `${me.name} activa el Dado de precisión.`); break;
+    }
+    case 'emergencyBank': {
+      const c = SPECIAL_CONFIG.emergencyBank; me.money += c.loan; me.loan = { amount: Math.floor((c.loan * (100 + c.interestPct)) / 100), left: c.turns };
+      fx({ targets: [] }); log(s, `${me.name} recibe ${money(c.loan)} del Banco de emergencia (devolverá ${money(me.loan.amount)}).`); break;
+    }
+    case 'luckSteal': {
+      const [t0] = rivals(a.targets, 1, 1); need(t0.specials.length > 0, 'Ese rival no tiene cartas');
+      const victim = t0.mirror ? (t0.mirror = false, reflected = true, log(s, `¡Espejo! ${t0.name} devuelve el robo.`), me) : t0;
+      const thief = victim.id === me.id ? t0 : me;
+      if (victim.specials.length === 0) { fx({ targets: [t0.id], reflected }); break; }
+      const k = Math.floor(rng() * victim.specials.length); const [card] = victim.specials.splice(k, 1);
+      if (thief.specials.length < SPECIAL_CONFIG.maxHeld) thief.specials.push(card);
+      log(s, `${thief.name} le roba una carta especial a ${victim.name}.`); fx({ targets: [victim.id], reflected }); break;
     }
     default: used = false;
   }
-  if (used) me.specials.splice(idx, 1);
+  if (used) { const j = me.specials.indexOf(a.card); if (j >= 0) me.specials.splice(j, 1); S(me).cards++; }
 }
 
 /* ───────── Temporizadores (los controla el servidor) ───────── */
@@ -525,8 +710,17 @@ const secOf = (v: number | undefined, def: number) => (typeof v === 'number' && 
  * por construir o negociar), y la de lanzar se conserva hasta que haya un lanzamiento nuevo.
  * El margen inicial (`startsAt`) cubre la animación de la ficha: así la cuenta no corre mientras camina.
  */
+export const actorOf = (s: GameState) => (s.phase === 'auction' && s.auction ? s.auction.active[s.auction.idx] : s.phase === 'debt' && s.debt ? s.debt.payer : s.players[s.turn]?.id);
 export function armTimer(prev: GameState, s: GameState, cfg: Config, now: number) {
   if (s.phase === 'over') { s.timer = null; return; }
+  const bot = s.players.find((p) => p.id === actorOf(s))?.bot;
+  if (bot) { // los bots “piensan” un momento y el servidor juega por ellos al vencer este temporizador
+    const k = s.phase === 'roll' ? 'roll' : s.phase === 'auction' ? 'auction' : 'manage';
+    const moved = !!s.move && s.move.n !== (prev.move?.n ?? 0);
+    const grace = moved ? Math.min(TIMER_CONFIG.graceMaxMs, TIMER_CONFIG.graceBaseMs + Math.min(s.move!.steps, 24) * TIMER_CONFIG.graceStepMs) : 0;
+    s.timer = { kind: k, turn: s.turnCount, at: now, startsAt: now + grace, deadline: now + grace + BOT_THINK_MS[bot] };
+    return;
+  }
   const kind = s.phase === 'roll' ? 'roll' : s.phase === 'auction' ? 'auction' : 'manage';
   const sec = kind === 'roll' ? secOf(cfg.rules.rollSeconds, TIMER_CONFIG.defaultRollSeconds)
     : kind === 'manage' ? secOf(cfg.rules.manageSeconds, TIMER_CONFIG.defaultManageSeconds) : TIMER_CONFIG.auctionSeconds;
@@ -558,7 +752,33 @@ function liquidation(s: GameState, cfg: Config, payer: string): Action | null {
  *  · deuda → se vende/hipoteca lo necesario y se paga; si no alcanza, bancarrota (el tiempo nunca perdona una deuda)
  */
 export function applyTimeout(prev: GameState, cfg: Config, rng: Rng, now: number): { state: GameState; actor: string; action: Action } {
+  const res = applyTimeoutCore(prev, cfg, rng, now);
+  const who = res.actor; const p = res.state.players.find((x) => x.id === who);
+  if (p && !p.bankrupt && !p.bot && res.state.phase !== 'over') { // inactividad: cada vencimiento suma un turno ausente
+    p.idle = (prev.players.find((x) => x.id === who)?.idle ?? 0) + 1;
+    if (p.idle >= IDLE_LIMIT) { idlePolicy(res.state, cfg, rng, p); armTimer(res.state, res.state, cfg, now); }
+  }
+  return res;
+}
+export const IDLE_LIMIT = 3;
+/** 3 turnos ausentes: en competitivo abandona (pierde); en casual un bot lo reemplaza si la sala lo permite, si no abandona. */
+function idlePolicy(s: GameState, cfg: Config, rng: Rng, p: Player) {
+  if (cfg.rules.mode !== 'competitive' && cfg.rules.botReplace) { p.bot = 'normal'; p.replaced = true; p.idle = 0; log(s, `${p.name} estuvo ausente: un bot toma su lugar.`); return; }
+  log(s, `${p.name} estuvo ausente ${IDLE_LIMIT} turnos y abandona la partida.`); (s.left ??= []).push(p.id);
+  const wasTurn = s.players[s.turn].id === p.id;
+  s.auction = null; s.trade = null; s.debt = null;
+  eliminate(s, p.id, null);
+  if (s.phase !== 'over' && wasTurn) { s.phase = 'end'; advance(s, cfg, rng); }
+  s.seq++;
+}
+function applyTimeoutCore(prev: GameState, cfg: Config, rng: Rng, now: number): { state: GameState; actor: string; action: Action } {
   const t = prev.timer;
+  const who = actorOf(prev); const bp = prev.players.find((p) => p.id === who);
+  if (t && bp?.bot && prev.phase !== 'over') { // turno de un bot: juega con las mismas reglas que un humano
+    need(now >= t.deadline, 'El tiempo todavía no vence');
+    const a = botStep(prev, cfg, bp.bot, bp.id) ?? ({ type: prev.phase === 'auction' ? 'pass' : 'endTurn' } as Action);
+    return { state: applyAction(prev, a, bp.id, cfg, rng, now), actor: bp.id, action: a };
+  }
   need(t && prev.phase !== 'over', 'No hay temporizador activo');
   need(now >= t!.deadline, 'El tiempo todavía no vence');
   const cp = prev.players[prev.turn];

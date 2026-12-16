@@ -8,6 +8,7 @@ export interface Board3DProps {
   room: string;
   /** Seguir la ficha durante su recorrido. */
   follow: boolean;
+  quality?: 'auto' | 'high' | 'low';
   /** Órdenes de cámara: `n` cambia en cada pulsación para repetir la misma vista. */
   viewCmd: { preset: ViewPreset; n: number } | null;
   focusCmd: { id: string; n: number } | null;
@@ -19,14 +20,14 @@ export interface Board3DProps {
 }
 
 /** Lienzo 3D a pantalla completa. Solo dibuja el estado que llega por props: no envía acciones ni modifica la partida. */
-export default function Board3D({ state, cfg, rollKey, dark, room, follow, viewCmd, focusCmd, onTile, onSettled, onFallback }: Board3DProps) {
+export default function Board3D({ state, cfg, rollKey, dark, room, follow, quality, viewCmd, focusCmd, onTile, onSettled, onFallback }: Board3DProps) {
   const mount = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<GameScene | null>(null);
   const [status, setStatus] = useState<SceneStatus>({ loading: 1, failed: [] });
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const latest = useRef({ state, cfg, rollKey, dark, room, follow, onTile, onSettled });
-  latest.current = { state, cfg, rollKey, dark, room, follow, onTile, onSettled };
+  const latest = useRef({ state, cfg, rollKey, dark, room, follow, quality, onTile, onSettled });
+  latest.current = { state, cfg, rollKey, dark, room, follow, quality, onTile, onSettled };
 
   // Crea la escena una sola vez (y de nuevo si el usuario pulsa "Reintentar"); libera todo al desmontar.
   useEffect(() => {
@@ -34,7 +35,7 @@ export default function Board3D({ state, cfg, rollKey, dark, room, follow, viewC
     let scene: GameScene;
     try {
       scene = new GameScene(el, {
-        dark: latest.current.dark, room: latest.current.room, follow: latest.current.follow,
+        dark: latest.current.dark, room: latest.current.room, follow: latest.current.follow, quality: latest.current.quality,
         onPick: (i) => latest.current.onTile(i),
         onStatus: setStatus,
         onSettled: (k) => latest.current.onSettled(k),

@@ -48,6 +48,13 @@ export function sanitizeConfig(raw: any): Config {
     rollSeconds: secs(rr.rollSeconds, d.rollSeconds),
     manageSeconds: secs(rr.manageSeconds, d.manageSeconds),
     specialCards: typeof rr.specialCards === 'boolean' ? rr.specialCards : d.specialCards,
+    specialLevel: rr.specialLevel === 'safe' || rr.specialLevel === 'chaos' ? rr.specialLevel : 'normal',
+    events: typeof rr.events === 'boolean' ? rr.events : d.events,
+    eventEvery: num(rr.eventEvery, 2, 20, d.eventEvery),
+    targetWealth: num(rr.targetWealth, 0, 1_000_000, d.targetWealth),
+    survival: typeof rr.survival === 'boolean' ? rr.survival : d.survival,
+    botReplace: typeof rr.botReplace === 'boolean' ? rr.botReplace : d.botReplace,
+    mode: typeof rr.mode === 'string' && /^[a-z]{3,12}$/.test(rr.mode) ? rr.mode : d.mode,
   };
 
   const cards: Card[] = [];

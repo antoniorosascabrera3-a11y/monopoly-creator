@@ -11,7 +11,7 @@ import { VEHICLE_LENGTH, pieceAssignments, vehicleById } from './vehicles3d';
 export type ViewPreset = 'angular' | 'cenital';
 export interface SceneStatus { loading: number; failed: string[] }
 export interface SceneOptions {
-  dark: boolean; room: string; follow: boolean;
+  dark: boolean; room: string; follow: boolean; quality?: 'auto' | 'high' | 'low';
   onPick: (tile: number) => void; onStatus: (s: SceneStatus) => void; onContextLost?: () => void;
   /** Se llama cuando dados y fichas terminaron de moverse para esa tirada (clave `rollKey` de sync). */
   onSettled?: (rollKey: string) => void;
@@ -110,8 +110,8 @@ export class GameScene {
 
   constructor(private mount: HTMLElement, private opts: SceneOptions) {
     const coarse = matchMedia('(pointer: coarse)').matches;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); // lanza si no hay WebGL
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, coarse ? 1.5 : 2));
+    this.renderer = new THREE.WebGLRenderer({ antialias: opts.quality !== 'low', powerPreference: 'high-performance' }); // lanza si no hay WebGL
+    this.renderer.setPixelRatio(opts.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, opts.quality === 'high' ? 2 : coarse ? 1.5 : 2));
     const canvas = this.renderer.domElement;
     canvas.style.cssText = 'display:block;width:100%;height:100%;outline:none';
     canvas.setAttribute('aria-label', 'Tablero 3D de Monopoly');

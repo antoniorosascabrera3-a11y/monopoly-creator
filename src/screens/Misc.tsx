@@ -43,36 +43,22 @@ export function Rules() {
   );
 }
 
-export function Profile() {
-  const { uid, name, setName, toast } = useApp();
-  const [n, setN] = useState(name);
-  return (
-    <Page title="Perfil">
-      <div className="panel space-y-3 p-4">
-        <div><label className="lbl" htmlFor="pn">Nombre de jugador</label><input id="pn" className="field" maxLength={20} value={n} onChange={(e) => setN(e.target.value)} /></div>
-        <button className="btn btn-brand" onClick={async () => {
-          if (!n.trim()) return toast('El nombre no puede estar vacío', 'err');
-          setName(n.trim());
-          const { error } = await supabase.from('profiles').upsert({ id: uid, name: n.trim() });
-          toast(error ? error.message : 'Perfil guardado', error ? 'err' : 'ok');
-        }}>Guardar</button>
-        <p className="muted text-xs">Identificador de jugador: {uid.slice(0, 8)}. Se guarda en este navegador.</p>
-      </div>
-    </Page>
-  );
-}
-
 export function Settings() {
-  const { theme, setTheme, sound, setSound, toast } = useApp();
+  const { theme, setTheme, sound, setSound, toast, quality, setQuality, anim, setAnim, particles, setParticles, guest, email, go } = useApp();
+  const Seg = <T extends string>({ v, set, opts }: { v: T; set: (x: T) => void; opts: [T, string][] }) => <div className="flex gap-1">{opts.map(([k, l]) => <button key={k} className={`btn !py-1 text-sm ${v === k ? 'btn-gold' : ''}`} aria-pressed={v === k} onClick={() => set(k)}>{l}</button>)}</div>;
   return (
     <Page title="Ajustes">
       <div className="space-y-3">
         <Toggle on={theme === 'dark'} onChange={(b) => setTheme(b ? 'dark' : 'light')} label="Modo oscuro" />
         <Toggle on={sound} onChange={setSound} label="Sonidos" />
+        <Toggle on={particles} onChange={setParticles} label="Partículas y efectos (monedas, chispas)" />
+        <div className="panel space-y-2 p-4"><h2 className="display text-lg">Calidad gráfica 3D</h2><Seg v={quality} set={setQuality} opts={[['auto', 'Automática'], ['low', 'Baja'], ['high', 'Alta']]} /><p className="muted text-xs">Baja reduce sombras y resolución; úsala en móviles o equipos lentos.</p></div>
+        <div className="panel space-y-2 p-4"><h2 className="display text-lg">Velocidad de animaciones</h2><Seg v={anim === 0 ? '0' : '1'} set={(x) => setAnim(Number(x))} opts={[['1', 'Normal'], ['0', 'Reducidas (sin movimiento)']]} /></div>
         <div className="panel p-4">
-          <h2 className="display mb-1 text-lg">Sesión</h2>
-          <p className="muted mb-3 text-sm">Tu identidad vive en este navegador. Si la reinicias, perderás el acceso a tus partidas y configuraciones guardadas.</p>
-          <button className="btn" onClick={async () => { if (!confirm('¿Reiniciar tu identidad? Perderás el acceso a tus partidas y configuraciones.')) return; await supabase.auth.signOut(); toast('Sesión reiniciada', 'ok'); location.href = location.pathname; }}>Reiniciar identidad</button>
+          <h2 className="display mb-1 text-lg">Cuenta</h2>
+          {guest ? <><p className="muted mb-3 text-sm">Juegas como invitado: tu progreso vive en este navegador. Crea una cuenta para conservarlo y usarlo en otros dispositivos.</p><button className="btn btn-brand" onClick={() => go({ name: 'auth', mode: 'register' })}>Crear cuenta</button> <button className="btn" onClick={() => go({ name: 'auth', mode: 'login' })}>Iniciar sesión</button></>
+            : <><p className="muted mb-3 text-sm">Sesión: {email}</p><button className="btn" onClick={async () => { await supabase.auth.signOut(); location.href = location.pathname; }}>Cerrar sesión</button></>}
+          {guest && <div className="mt-3"><button className="btn" onClick={async () => { if (!confirm('¿Reiniciar tu identidad de invitado? Perderás su progreso.')) return; await supabase.auth.signOut(); toast('Sesión reiniciada', 'ok'); location.href = location.pathname; }}>Reiniciar identidad</button></div>}
         </div>
       </div>
     </Page>

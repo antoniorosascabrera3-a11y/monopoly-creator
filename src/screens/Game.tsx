@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, Layers, Handshake, Coins, Flame } from 'lucide-react';
-import { can, netWorth, pieceAssignments, pieceName, type Action, type Config, type Fx, type GameState } from '@engine/index.ts';
+import { can, EVENT_CONFIG, netWorth, pieceAssignments, pieceName, type Action, type Config, type Fx, type GameState } from '@engine/index.ts';
 import { useApp } from '../lib/ctx';
 import { api, sendAction } from '../lib/api';
-import { beep, sfx } from '../lib/sfx';
+import { beep, sfx, tileSound, tokenSound, moneySfx, setAmbient, tileKindOf, type SfxName } from '../lib/sfx';
+import { ChatDock } from '../components/ChatDock';
+import { Results } from '../components/Results';
+import { anchorOf, CountUp, DiceResult, MoneyFloats, type Float } from '../components/Feedback';
 import { serverNow } from '../lib/clock';
 import { TurnTimer } from '../components/TurnTimer';
 import { ActivationFx, CardReveal, MyCards } from '../components/CardLayer';
@@ -27,11 +30,19 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 
 /** Efectos de cartas activos de un jugador (públicos). */
 function Badges({ p }: { p: GameState['players'][number] }) {
-  if (!(p.potLeft > 0 || p.rollMod || p.doubleRent)) return null;
+  const idle = (p.idle ?? 0) > 0 && !p.bankrupt && !p.bot;
+  if (!(p.potLeft > 0 || p.rollMod || p.doubleRent || p.bot || p.replaced || p.frozen || p.audit || p.investLeft || p.mirror || p.loan || idle)) return null;
   return (
     <span className="mt-0.5 flex flex-wrap gap-1">
       {p.potLeft > 0 && <span className="chip chip-gold !py-0 !text-[10px]" title="Pot of Gold: +25 % en alquileres cobrados"><Coins size={10} />Pot ×{p.potLeft}</span>}
       {p.rollMod && <span className="chip chip-gold !py-0 !text-[10px]">{p.rollMod === 'anti' ? 'Antidado' : 'Paso Doble'}</span>}
+      {p.bot && <span className="chip !py-0 !text-[10px]" title="Jugador automático">🤖 {p.replaced ? 'Reemplazo (ausente)' : 'Bot'}</span>}
+      {p.frozen && <span className="chip !py-0 !text-[10px]" title="Congelado: no cobra ni construye">❄ Congelado</span>}
+      {p.audit && <span className="chip chip-bad !py-0 !text-[10px]" title="Auditoría en curso">🔍 Auditado</span>}
+      {!!p.investLeft && <span className="chip chip-gold !py-0 !text-[10px]" title="Inversión inteligente activa">📈 Inversión ×{p.investLeft}</span>}
+      {p.mirror && <span className="chip !py-0 !text-[10px]" title="Espejo: refleja el próximo ataque">🪞 Espejo</span>}
+      {p.loan && <span className="chip chip-bad !py-0 !text-[10px]" title="Préstamo del banco pendiente">🏦 Deuda ${p.loan.amount}</span>}
+      {idle && <span className="chip chip-bad !py-0 !text-[10px]" title="Turnos sin actuar: a los 3 se le reemplaza o elimina">⏳ Ausente {p.idle}/3</span>}
       {p.doubleRent && <span className="chip chip-bad !py-0 !text-[10px]" title="Death Note: su próximo alquiler es doble"><Flame size={10} />Alquiler ×2</span>}
     </span>
   );
@@ -47,6 +58,10 @@ function TileInfo({ i, state, cfg }: { i: number; state: GameState; cfg: Config 
   else if (t.type === 'utility') t.rent!.forEach((r, k) => rows.push([`${k + 1} servicio${k ? 's' : ''}`, `${r}× dados`]));
   else if (t.type === 'tax') rows.push(['Impuesto', `$${t.amount}`]);
   if (t.price) rows.push(['Precio', `$${t.price}`], ['Hipoteca', `$${Math.floor(t.price / 2)}`]);
+  if (o && t.price !== undefined) {
+    const sell = Math.floor(((t.houseCost ?? 0) * o.houses) / 2) + (o.mortgaged ? 0 : Math.floor(t.price / 2));
+    rows.push(['Ingresos generados', `$${state.income?.[i] ?? 0}`], ['Liquidación (vender y/o hipotecar)', `$${sell}`]);
+  }
   return (
     <div>
       <div className="mb-3 rounded-lg border-2 p-3 text-center" style={{ borderColor: 'var(--ink)' }}>
@@ -64,7 +79,7 @@ function TileInfo({ i, state, cfg }: { i: number; state: GameState; cfg: Config 
 }
 
 export function Game({ room, players, state, online, connected, reload }: { room: Room; players: RP[]; state: GameState; online: Set<string>; connected: boolean; reload: () => Promise<void> }) {
-  const { uid, go, toast, sound, theme, setTheme, setSound } = useApp();
+  const { uid, go, toast, sound, theme, setTheme, setSound, quality } = useApp();
   const cfg = room.config;
   const me = state.players.find((p) => p.id === uid);
   const cp = state.players[state.turn]; const myTurn = cp.id === uid;
@@ -87,7 +102,6 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [drawer, setDrawer] = useState<'props' | 'log' | null>(null);
   const [settledKey, setSettledKey] = useState<string | null>(null);
   const [forced, setForced] = useState<string | null>(null);
-  const [banner, setBanner] = useState<string | null>(null);
   const nameOf = (id: string | null) => state.players.find((p) => p.id === id)?.name ?? '';
 
   const run = async (a: Action) => {
@@ -105,27 +119,66 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const [activation, setActivation] = useState<Extract<Fx, { kind: 'use' }> | null>(null);
   const [cardsOpen, setCardsOpen] = useState(false);
   const keyOf = (g: GameState) => `${g.turnCount}-${g.doubles}-${g.dice?.join(',') ?? ''}`;
+  const [floats, setFloats] = useState<Float[]>([]);
+  const [shake, setShake] = useState<Record<string, number>>({});
+  const [counterOpen, setCounterOpen] = useState(false);
+  const [eventFx, setEventFx] = useState<string | null>(null);
+  const colors = useMemo(() => [...new Set(cfg.board.flatMap((t) => (t.type === 'property' && t.color ? [t.color] : [])))], [cfg]);
+  const colorIdx = (c?: string) => Math.max(0, colors.indexOf(c ?? ''));
   useEffect(() => {
     const prevS = seen.current.state; if (state.seq <= seen.current.seq) return;
     const lastFx = seen.current.fx; seen.current = { seq: state.seq, fx: state.fx?.id ?? lastFx, state };
     const rolled = !!state.dice && keyOf(state) !== keyOf(prevS);
     if (rolled) sfx('dice', sound);
-    const later = (n: Parameters<typeof sfx>[0], ms = rolled ? 1300 : 0) => setTimeout(() => sfx(n, sound), ms);
-    const m0 = prevS.players.find((p) => p.id === uid), m1 = state.players.find((p) => p.id === uid);
-    if (m0 && m1 && m0.money !== m1.money) {
-      const assets = (g: GameState) => Object.values(g.props).filter((o) => o.owner === uid).reduce((n, o) => n + 1 + o.houses + (o.mortgaged ? 100 : 0), 0);
-      const d = m1.money - m0.money;
-      later(d > 0 ? (d >= 100 ? 'cash' : 'coins') : assets(prevS) !== assets(state) ? 'spend' : 'loss');
+    const later = (n: SfxName, ms = rolled ? 1300 : 0, opt?: { i?: number }) => setTimeout(() => sfx(n, sound, opt), ms);
+    // ── dinero: números flotantes (todos los jugadores) + sonido según el monto (el mío). Una vez por `seq`: sin duplicados por Realtime/polling.
+    const newFloats: Float[] = []; const shk: Record<string, number> = {};
+    const assetsOf = (g: GameState, id: string) => Object.values(g.props).filter((o) => o.owner === id).reduce((n, o) => n + 1 + o.houses + (o.mortgaged ? 100 : 0), 0);
+    for (const p1 of state.players) {
+      const p0 = prevS.players.find((x) => x.id === p1.id); if (!p0 || p0.money === p1.money) continue;
+      const d = p1.money - p0.money; const a = anchorOf(p1.id);
+      newFloats.push({ key: `${state.seq}-${p1.id}`, pid: p1.id, delta: d, x: a.x, y: a.y }); if (d < 0) shk[p1.id] = state.seq;
+      if (p1.id === uid) { const bought = assetsOf(state, uid) !== assetsOf(prevS, uid); if (!(d < 0 && bought)) later(d > 0 ? 'cash' : 'loss', rolled ? 1300 : 0, { i: Math.min(1, Math.max(0, (Math.log10(Math.max(10, Math.abs(d))) - 1.3) / 2.2)) }); }
     }
-    for (const p of state.players) { const o = prevS.players.find((x) => x.id === p.id); if (o && o.inJail !== p.inJail) later(p.inJail ? 'jailIn' : 'jailOut'); }
+    if (newFloats.length) { setFloats((f) => [...f, ...newFloats]); const keys = newFloats.map((f) => f.key); setTimeout(() => setFloats((f) => f.filter((x) => !keys.includes(x.key))), 1700); }
+    if (Object.keys(shk).length) { setShake((v) => ({ ...v, ...shk })); setTimeout(() => setShake((v) => { const n = { ...v }; for (const k of Object.keys(shk)) if (n[k] === shk[k]) delete n[k]; return n; }), 600); }
+    // ── construcciones, compras, cárcel, bancarrota, dobles, salida, tratos, subasta, final
+    for (const [k, o] of Object.entries(state.props)) {
+      const o0 = prevS.props[+k];
+      if (o.houses > (o0?.houses ?? 0)) later(o.houses === 5 ? 'hotel' : 'build', 500);
+      else if (!o0 && o.owner) later('buy', rolled ? 1300 : 0);
+    }
+    for (const p of state.players) {
+      const o = prevS.players.find((x) => x.id === p.id); if (!o) continue;
+      if (o.inJail !== p.inJail) later(p.inJail ? 'jailIn' : 'jailOut');
+      if (!o.bankrupt && p.bankrupt) later('bankrupt', 300);
+      if (state.move && state.move.n !== (prevS.move?.n ?? 0) && state.move.pl === p.id && state.move.dir === 1 && p.pos < o.pos && !p.inJail) later('passGo', 1300 + Math.min(1800, state.move.steps * 120));
+    }
+    if (rolled && state.dice && state.dice[0] === state.dice[1] && state.dice[1] !== 0) later('doubles', 1500);
+    if (prevS.trade && !state.trade) later(state.players.some((p) => (p.st?.trades ?? 0) > (prevS.players.find((x) => x.id === p.id)?.st?.trades ?? 0)) ? 'tradeOk' : 'tradeNo', 0);
+    if (!prevS.auction && state.auction) later('gavel', 300); if (prevS.auction && !state.auction) { later('gavel', 100); later('gavel', 400); }
+    if (prevS.phase !== 'over' && state.phase === 'over') later('win', 1500);
+    // ── sonido de la ficha (según su modelo 3D) y de la casilla de destino, al aterrizar
+    const mv = state.move;
+    if (mv && mv.n !== (prevS.move?.n ?? 0)) {
+      const mover = state.players.find((p) => p.id === mv.pl); const delay = mv.steps >= 99 ? 200 : Math.min(9000, (rolled ? 1100 : 300) + mv.steps * 330);
+      const piece = mover ? pieceAssignments(state.players).get(mover.id) : undefined;
+      if (piece && mv.steps < 99) setTimeout(() => tokenSound(piece, mv.steps, sound), rolled ? 1100 : 100);
+      if (mover && !mover.inJail) {
+        const t = cfg.board[mover.pos]; const lv = state.props[mover.pos]?.houses ?? 0;
+        if (t.type !== 'chest' && t.type !== 'chance') setTimeout(() => tileSound(tileKindOf(t, colorIdx), mover.pos, lv, sound), delay);
+      }
+    }
     if (prevS.turn !== state.turn && state.players[state.turn].id === uid && state.phase !== 'over') { toast('¡Es tu turno!', 'ok'); later('turn', 400); }
     const fx = state.fx;
     if (fx && fx.id > lastFx) {
       if (fx.kind === 'draw') setPendingReveal(fx);
+      else if (fx.kind === 'event') { setEventFx(EVENT_CONFIG[fx.event].name + ': ' + EVENT_CONFIG[fx.event].text); later('event', 200); setTimeout(() => setEventFx(null), 5000); }
       else { setActivation(fx); sfx(fx.special, sound); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.seq]);
+  useEffect(() => { setAmbient(scenery, sound); return () => setAmbient(null, false); }, [scenery, sound]);
 
   // La compra solo se ofrece cuando la ficha ya aterrizó (en 3D); si el 3D no avisa en 9 s, se muestra igual.
   const buyReady = !view3d || settledKey === rollKey || forced === rollKey;
@@ -137,7 +190,11 @@ export function Game({ room, players, state, online, connected, reload }: { room
   // La carta se revela cuando la ficha ya aterrizó (o a los 9 s como máximo).
   useEffect(() => {
     if (!pendingReveal) return;
-    const show = () => { setReveal(pendingReveal); setPendingReveal(null); sfx('chest', sound); setTimeout(() => sfx('reveal', sound), 520); };
+    const show = () => {
+      const r = pendingReveal; setReveal(r); setPendingReveal(null);
+      if (r.deck === 'chance') sfx('shuffle', sound); else setTimeout(() => sfx('chest', sound), 900);
+      setTimeout(() => { sfx('reveal', sound); if (r.special) setTimeout(() => sfx(r.special!, sound), 200); }, 1900);
+    };
     if (!view3d || settledKey === rollKey) { show(); return; }
     const t = setTimeout(show, 9000); return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -146,7 +203,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
   // Vencimiento de temporizadores: lo decide el servidor; cualquier jugador conectado avisa cuando la cuenta llega a cero.
   const tickRef = useRef({ at: 0, busy: false });
   useEffect(() => {
-    api({ op: 'tick', roomId: room.id }).catch(() => {}); // calibra el reloj con el del servidor
+    api({ op: 'tick', roomId: room.id }).catch((e) => { if (/Operaci[oó]n desconocida/i.test(msg(e))) toast('El servidor no tiene el temporizador: redespliega la Edge Function (npx supabase functions deploy api --no-verify-jwt).', 'err'); }); // calibra el reloj con el del servidor
     const iv = setInterval(() => {
       const t = state.timer; if (!t || state.phase === 'over' || document.hidden) return;
       const owner = t.kind === 'auction' ? state.auction?.active[state.auction.idx] === uid : myTurn;
@@ -159,16 +216,11 @@ export function Game({ room, players, state, online, connected, reload }: { room
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.timer?.deadline, state.phase, state.seq, myTurn]);
 
-  // resultado de los dados en pantalla
-  const firstKey = useRef(rollKey);
-  useEffect(() => {
-    if (rollKey === firstKey.current || !state.dice) return;
-    const [a, b] = state.dice;
-    setBanner(b === 0 ? `${cp.name} · Antidado: ${a} → retrocede ${a}` : `${cp.name}: ${a} + ${b} = ${a + b}${a === b ? ' · ¡dobles!' : ''}${state.rollKind === 'double' ? ` · Paso Doble: ${(a + b) * 2} casillas` : ''}`);
-    const t = setTimeout(() => setBanner(null), 4500); return () => clearTimeout(t);
+  useEffect(() => { // diagnóstico: una partida con tiempos configurados debe traer temporizador del servidor
+    if (state.phase === 'over' || state.timer || !(cfg.rules.rollSeconds > 0 || cfg.rules.manageSeconds > 0)) return;
+    const t = setTimeout(() => toast('Esta partida no tiene temporizador del servidor (se creó con una versión anterior o falta redesplegar la Edge Function).', 'err'), 3000); return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rollKey]);
-
+  }, [!!state.timer, state.phase]);
   const bidder = state.auction ? state.auction.active[state.auction.idx] : null;
   const timerMine = state.timer?.kind === 'auction' ? bidder === uid : myTurn;
   const timerWho = state.timer?.kind === 'auction' ? nameOf(bidder) : cp.name;
@@ -268,7 +320,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
   const hud3d = (
     <div className="fixed inset-0 overflow-hidden" style={{ background: 'var(--board)' }}>
-      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} viewCmd={viewCmd} focusCmd={focusCmd}
+      <Board3DView state={state} cfg={cfg} rollKey={rollKey} dark={theme === 'dark'} room={scenery} follow={follow} quality={quality} viewCmd={viewCmd} focusCmd={focusCmd}
         onTile={setTile} onSettled={setSettledKey} onFallback={() => setView3d(false)} />
 
       {/* Arriba: jugadores y controles discretos */}
@@ -278,6 +330,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
           <button className="hud-btn" title="Copiar código" onClick={() => { navigator.clipboard?.writeText(room.code); toast('Código copiado', 'ok'); }}>
             <span className="inline-block h-2 w-2 rounded-full" style={{ background: connected ? 'var(--ok)' : 'var(--brand)' }} />Sala {room.code}{connected ? '' : ' · reconectando…'}
           </button>
+          {state.event && <span className="chip chip-gold shrink-0" title={EVENT_CONFIG[state.event.kind].text}>⚡ {EVENT_CONFIG[state.event.kind].name} · hasta la ronda {state.event.until}</span>}
+          {me?.bankrupt && state.phase !== 'over' && <span className="chip shrink-0">👁 Modo espectador</span>}
           <span className="min-w-0 flex-1" />
           <span className="flex shrink-0 gap-1" role="group" aria-label="Cámara">
             <button className="hud-btn" aria-pressed={cam === 'cenital'} onClick={() => pickCam('cenital')}>Cenital</button>
@@ -299,7 +353,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
             const active = idx === state.turn && !p.bankrupt && turnActive;
             return (
               <li key={p.id} className="shrink-0">
-                <button className="hud-card" style={{ outline: active ? '2px solid var(--gold)' : undefined, opacity: p.bankrupt ? 0.45 : 1, background: active ? 'color-mix(in srgb, var(--gold) 28%, var(--panel))' : undefined }}
+                <button className={`hud-card ${p.id in shake ? 'shake' : ''}`} data-pl={p.id} style={{ outline: active ? '2px solid var(--gold)' : undefined, opacity: p.bankrupt ? 0.45 : 1, background: active ? 'color-mix(in srgb, var(--gold) 28%, var(--panel))' : undefined }}
                   onClick={() => setFocusCmd({ id: p.id, n: Date.now() })} title={`${p.name} · ${pieceOf(p.id)}${p.inJail ? ' · en la cárcel' : ''} · ${Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades`}>
                   <TokenIcon token={p.token} color={p.color} size={26} />
                   <span className="min-w-0">
@@ -307,7 +361,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                       {p.name}{p.id === uid && <span className="muted font-medium">(tú)</span>}
                       <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
                     </span>
-                    <motion.span key={p.money} initial={{ scale: 1.2 }} animate={{ scale: 1 }} className="block text-xs font-bold">${p.money}{p.inJail ? ' · cárcel' : ''}<span className="muted ml-1 font-medium">· {pieceOf(p.id)}</span></motion.span>
+                    <span className="block text-xs font-bold">$<CountUp value={p.money} />{p.inJail ? ' · cárcel' : ''}<span className="muted ml-1 font-medium">· {pieceOf(p.id)}</span></span>
                     <Badges p={p} />
                   </span>
                 </button>
@@ -328,7 +382,6 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
       {/* Abajo: turno y acciones */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex flex-col items-center gap-2 p-2">
-        {banner && <div className="hud-bar pointer-events-none px-4 py-1.5 text-sm font-bold shadow-lg" role="status">{banner}</div>}
         {(state.trade?.from === uid || (debt && debt.payer === uid)) && <div className="hud-bar pointer-events-auto w-full max-w-xl space-y-2 p-2">{notices}</div>}
         <div className="hud-bar pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 p-2" aria-live="polite">
           <div className="flex min-w-0 flex-1 items-center gap-2" style={{ flexBasis: '11rem' }}>
@@ -339,7 +392,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
             </div>
           </div>
           {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} />}
-          {me && <span className="money-pill"><Coins size={14} />{me.money}</span>}
+          {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={me.money} /></span>}
           <div className="hud-actions flex flex-wrap items-center justify-end gap-2">{actions}</div>
         </div>
       </div>
@@ -368,7 +421,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
               <span className="text-sm font-semibold">{hint}</span>
               <span className="flex-1" />
               {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} compact />}
-              {me && <span className="money-pill"><Coins size={14} />{me.money}</span>}
+              {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={me.money} /></span>}
             </div>
             {notices}
             <div className="flex flex-wrap gap-2">{actions}</div>
@@ -380,7 +433,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
             <h2 className="display mb-2 text-lg">Jugadores</h2>
             <ul className="space-y-1.5">
               {state.players.map((p, idx) => (
-                <li key={p.id} className="flex items-center gap-2 rounded-lg p-1.5" style={{ background: idx === state.turn && !p.bankrupt && state.phase !== 'over' ? 'color-mix(in srgb, var(--gold) 35%, transparent)' : undefined, opacity: p.bankrupt ? 0.45 : 1 }}>
+                <li key={p.id} data-pl={p.id} className={`flex items-center gap-2 rounded-lg p-1.5 ${p.id in shake ? 'shake' : ''}`} style={{ background: idx === state.turn && !p.bankrupt && state.phase !== 'over' ? 'color-mix(in srgb, var(--gold) 35%, transparent)' : undefined, opacity: p.bankrupt ? 0.45 : 1 }}>
                   <TokenIcon token={p.token} color={p.color} size={32} />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 truncate font-semibold" style={{ textDecoration: p.bankrupt ? 'line-through' : undefined }}>
@@ -390,7 +443,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                     <Badges p={p} />
                     <div className="muted text-xs">{pieceOf(p.id)} · {Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades{p.inJail ? ' · en la cárcel' : ''}{p.jailCards ? ` · ${p.jailCards} carta(s)` : ''}{p.bankrupt ? ' · eliminado' : ''}</div>
                   </div>
-                  <motion.span key={p.money} initial={{ scale: 1.25 }} animate={{ scale: 1 }} className="font-bold">${p.money}</motion.span>
+                  <span className="font-bold">$<CountUp value={p.money} /></span>
                 </li>
               ))}
             </ul>
@@ -435,25 +488,27 @@ export function Game({ room, players, state, online, connected, reload }: { room
       <Modal open={!!state.trade && state.trade.to === uid} title="Te proponen un trato">
         {state.trade && <>
           <TradeSummary t={state.trade} state={state} cfg={cfg} />
-          <div className="mt-3 flex gap-2"><Btn a={{ type: 'rejectTrade' }} label="Rechazar" cls="flex-1" /><Btn a={{ type: 'acceptTrade' }} label="Aceptar" cls="btn-gold flex-1" /></div>
+          <div className="mt-3 flex gap-2"><Btn a={{ type: 'rejectTrade' }} label="Rechazar" cls="flex-1" /><button className="btn flex-1" onClick={() => setCounterOpen(true)}>Contraoferta</button><Btn a={{ type: 'acceptTrade' }} label="Aceptar" cls="btn-gold flex-1" /></div>
           {!can(state, { type: 'acceptTrade' }, uid, cfg) && <p className="muted mt-2 text-xs">Ahora mismo no puedes aceptar (falta dinero, una propiedad cambió o hay una subasta).</p>}
         </>}
       </Modal>
 
+      <TradeModal open={counterOpen && state.trade?.to === uid} fixedTo={state.trade?.from} onClose={() => setCounterOpen(false)} state={state} cfg={cfg} uid={uid} busy={busy}
+        onSend={async (o) => { if (await run({ type: 'counterTrade', giveMoney: o.giveMoney, getMoney: o.getMoney, give: o.give, get: o.get })) setCounterOpen(false); }} />
       <TradeModal open={tradeOpen} onClose={() => setTradeOpen(false)} state={state} cfg={cfg} uid={uid} busy={busy}
         onSend={async (o) => { if (await run({ type: 'propose', ...o })) setTradeOpen(false); }} />
 
-      <Modal open={state.phase === 'over'} title="¡Fin de la partida!">
-        <p className="mb-3">Ganador: <b>{nameOf(state.winner)}</b></p>
-        <ul className="mb-3 space-y-1 text-sm">{[...state.players].sort((a, b) => netWorth(state, cfg, b) - netWorth(state, cfg, a)).map((p) => <li key={p.id} className="flex justify-between"><span>{p.name}{p.bankrupt ? ' (eliminado)' : ''}</span><b>${netWorth(state, cfg, p)}</b></li>)}</ul>
-        <button className="btn btn-brand w-full" onClick={() => go({ name: 'menu' })}>Volver al menú</button>
-      </Modal>
+      <Results open={state.phase === 'over'} state={state} cfg={cfg} roomId={room.id} uid={uid} ranked={!!room.ranked} sound={sound} onMenu={() => go({ name: 'menu' })} onRoom={(id) => go({ name: 'room', roomId: id })} />
 
       <Modal open={leave} onClose={() => setLeave(false)} title="¿Abandonar la partida?">
         <p className="muted mb-3 text-sm">Quedarás eliminado y tus propiedades volverán al banco. Si solo quieres salir un momento, usa “← Menú”: podrás volver a entrar con el código {room.code}.</p>
         <div className="flex gap-2"><button className="btn flex-1" onClick={() => setLeave(false)}>Cancelar</button>
           <button className="btn btn-brand flex-1" onClick={async () => { try { await api({ op: 'leave', roomId: room.id }); go({ name: 'menu' }); } catch (e) { toast(msg(e), 'err'); } }}>Abandonar</button></div>
       </Modal>
+      <ChatDock roomId={room.id} uid={uid} bottom={78} />
+      <DiceResult rollKey={rollKey} dice={state.dice} kind={state.rollKind} />
+      <MoneyFloats floats={floats} />
+      {eventFx && <div className="hud-bar pointer-events-none fixed inset-x-0 top-24 z-[45] mx-auto w-fit max-w-[90vw] px-4 py-2 text-center text-sm font-bold shadow-lg" role="status">{eventFx}</div>}
       <MyCards open={cardsOpen} onClose={() => setCardsOpen(false)} state={state} cfg={cfg} uid={uid} busy={busy} onUse={run} />
       <CardReveal fx={reveal} state={state} onClose={() => setReveal(null)} />
       <ActivationFx fx={activation} state={state} />

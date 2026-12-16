@@ -4,3 +4,7 @@ export * from './sanitize.ts';
 export * from './reducer.ts';
 export * from './pieces.ts';
 export * from './specials.ts';
+export * from './events.ts';
+export * from './modes.ts';
+export * from './bots.ts';
+export * from './progression.ts';

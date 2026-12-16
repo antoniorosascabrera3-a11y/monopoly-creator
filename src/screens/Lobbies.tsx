@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { supabase } from '../lib/supabase';
-import { classicConfig, sanitizeConfig, type Config } from '@engine/index.ts';
+import { classicConfig, sanitizeConfig, modeConfig, MODES, type Config, type Mode } from '@engine/index.ts';
 import { Page, Num, Toggle } from '../components/ui';
 import { Globe, Lock, Users, RefreshCw, LogIn, Search, Play } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -17,18 +17,19 @@ export function Create() {
   const [pick, setPick] = useState<string>(draft ? 'draft' : 'classic');
   const [busy, setBusy] = useState(false);
   const [isPublic, setIsPublic] = useState(false);
-  const [roomName, setRoomName] = useState('');
+  const [roomName, setRoomName] = useState(''); const [mode, setMode] = useState<string>('classic');
   const [rollS, setRollS] = useState<number | null>(null); const [manS, setManS] = useState<number | null>(null);
   useEffect(() => { supabase.from('rule_configs').select('id,name,config').eq('owner', uid).order('created_at', { ascending: false }).then(({ data }) => setSaved((data ?? []) as never)); }, [uid]);
   const base: Config = pick === 'classic' ? classicConfig() : pick === 'draft' && draft ? draft.config : sanitizeConfig(saved.find((s) => s.id === pick)?.config);
   // Los tiempos se pueden ajustar al crear la sala (el servidor vuelve a validarlos).
-  const chosen: Config = { ...base, rules: { ...base.rules, ...(rollS !== null ? { rollSeconds: rollS } : {}), ...(manS !== null ? { manageSeconds: manS } : {}) } };
+  const mbase = mode === 'classic' ? base : modeConfig(mode as Mode, base);
+  const chosen: Config = { ...mbase, rules: { ...mbase.rules, ...(rollS !== null ? { rollSeconds: rollS } : {}), ...(manS !== null ? { manageSeconds: manS } : {}) } };
   const r = chosen.rules;
 
   const create = async () => {
     if (!n.trim()) return toast('Escribe tu nombre de jugador', 'err');
     setBusy(true);
-    try { setName(n.trim()); const res = await api<{ roomId: string }>({ op: 'create', name: n.trim(), config: chosen, isPublic, roomName: roomName.trim() }); setDraft(null); go({ name: 'room', roomId: res.roomId }); }
+    try { setName(n.trim()); const res = await api<{ roomId: string }>({ op: 'create', name: n.trim(), config: chosen, isPublic, roomName: roomName.trim(), mode }); setDraft(null); go({ name: 'room', roomId: res.roomId }); }
     catch (e) { toast(msg(e), 'err'); } finally { setBusy(false); }
   };
   return (
@@ -43,6 +44,7 @@ export function Create() {
             {saved.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </div>
+        <div><label className="lbl" htmlFor="md">Modalidad</label><select id="md" className="field" value={mode} onChange={(e) => setMode(e.target.value)}>{(Object.keys(MODES) as (keyof typeof MODES)[]).filter((k) => k !== 'competitive' && k !== 'custom').map((k) => <option key={k} value={k}>{MODES[k].name}</option>)}</select><p className="muted mt-1 text-xs">{MODES[mode as keyof typeof MODES]?.text}{mode !== 'classic' ? ' Reemplaza las reglas correspondientes de la configuración elegida.' : ''}</p></div>
         <div><label className="lbl" htmlFor="rn">Nombre de la sala</label><input id="rn" className="field" maxLength={30} placeholder={`Sala de ${n || 'tu nombre'}`} value={roomName} onChange={(e) => setRoomName(e.target.value)} /></div>
         <div>
           <div className="lbl">Visibilidad</div>
@@ -96,12 +98,15 @@ interface PublicRoom { id: string; code: string; name: string; host_name: string
 function PublicRooms() {
   const { name, setName, go, toast } = useApp();
   const [rows, setRows] = useState<PublicRoom[] | null>(null);
-  const [err, setErr] = useState(false); const [joining, setJoining] = useState<string | null>(null);
-  const [nick, setNick] = useState(name); const [q, setQ] = useState('');
+  const [err, setErr] = useState<string | null>(null); const [joining, setJoining] = useState<string | null>(null);
+  const [nick, setNick] = useState(name); const [q, setQ] = useState(''); const [updated, setUpdated] = useState(0); const [spin, setSpin] = useState(false);
   const load = useCallback(async () => {
     const { data, error } = await supabase.rpc('list_public_rooms');
-    if (error) { setErr(true); return; }
-    setErr(false); setRows((data ?? []) as PublicRoom[]);
+    if (error) {
+      const missing = error.code === 'PGRST202' || error.code === '42883' || /list_public_rooms|schema cache/i.test(error.message);
+      setErr(missing ? 'Falta ejecutar la migración de salas públicas en Supabase (SQL Editor). Hasta entonces el explorador no puede funcionar.' : /fetch|network/i.test(error.message) ? 'Sin conexión con Supabase. Reintentando automáticamente…' : `Error al consultar las salas: ${error.message}`); return;
+    }
+    setErr(null); setRows((data ?? []) as PublicRoom[]); setUpdated(Date.now());
   }, []);
   useEffect(() => {
     load(); const iv = setInterval(() => { if (!document.hidden) load(); }, 4000);
@@ -120,12 +125,13 @@ function PublicRooms() {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <h2 className="display flex items-center gap-2 text-xl"><Globe size={20} />Explorar salas</h2><span className="flex-1" />
         <div className="relative"><Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 opacity-60" /><input className="field !w-40 !py-1.5 !pl-8 text-sm" placeholder="Buscar" aria-label="Buscar sala" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        <button className="btn !px-3 !py-1.5" onClick={load} aria-label="Actualizar lista"><RefreshCw size={15} /></button>
+        <button className="btn !px-3 !py-1.5" onClick={async () => { setSpin(true); await load(); setTimeout(() => setSpin(false), 400); }} aria-label="Actualizar lista"><RefreshCw size={15} className={spin ? 'animate-spin' : ''} />Actualizar</button>
       </div>
       <div className="mb-3"><label className="lbl" htmlFor="nick">Tu nombre de jugador</label><input id="nick" className="field" maxLength={20} value={nick} onChange={(e) => setNick(e.target.value)} /></div>
-      {err && <p className="mb-2 text-sm font-semibold" style={{ color: 'var(--bad)' }}>No se pudo cargar la lista. Si acabas de actualizar el juego, falta ejecutar la migración de salas públicas en Supabase.</p>}
-      {rows === null && !err && <p className="muted text-sm">Buscando salas…</p>}
-      {rows && list.length === 0 && <p className="muted text-sm">No hay salas públicas abiertas ahora mismo. Crea una y márcala como pública para que otros entren.</p>}
+      {err && <div className="mb-2 rounded-lg border-2 p-2 text-sm font-semibold" style={{ borderColor: 'var(--bad)', color: 'var(--bad)' }} role="alert">⚠ {err}</div>}
+      {rows === null && !err && <p className="muted flex items-center gap-2 text-sm"><RefreshCw size={14} className="animate-spin" />Buscando salas…</p>}
+      {rows && !err && list.length === 0 && <div className="rounded-lg border-2 border-dashed p-4 text-center text-sm" style={{ borderColor: 'var(--line)' }}><b>No hay salas públicas abiertas.</b><br /><span className="muted">Crea una marcándola como pública y aparecerá aquí para todos.</span></div>}
+      {updated > 0 && !err && <p className="muted mb-1 text-[11px]">Se actualiza sola cada 4 s · última vez {new Date(updated).toLocaleTimeString()}</p>}
       <ul className="space-y-2">
         {list.map((r, i) => {
           const full = r.players >= r.max_players; const open = r.status === 'lobby' && !full;

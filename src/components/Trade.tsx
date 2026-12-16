@@ -14,8 +14,8 @@ export function TradeSummary({ t, state, cfg }: { t: Trade; state: GameState; cf
 }
 
 /** Ventana para armar una oferta: propiedades y/o dinero a cambio de propiedades y/o dinero. */
-export function TradeModal({ open, onClose, state, cfg, uid, onSend, busy }: { open: boolean; onClose: () => void; state: GameState; cfg: Config; uid: string; onSend: (t: { to: string; giveMoney: number; getMoney: number; give: number[]; get: number[] }) => void; busy: boolean }) {
-  const others = state.players.filter((p) => !p.bankrupt && p.id !== uid);
+export function TradeModal({ open, onClose, state, cfg, uid, onSend, busy, fixedTo }: { fixedTo?: string; open: boolean; onClose: () => void; state: GameState; cfg: Config; uid: string; onSend: (t: { to: string; giveMoney: number; getMoney: number; give: number[]; get: number[] }) => void; busy: boolean }) {
+  const others = state.players.filter((p) => !p.bankrupt && p.id !== uid && (!fixedTo || p.id === fixedTo));
   const [to, setTo] = useState(others[0]?.id ?? '');
   const [giveMoney, setGiveMoney] = useState(0); const [getMoney, setGetMoney] = useState(0);
   const [give, setGive] = useState<number[]>([]); const [get, setGet] = useState<number[]>([]);
@@ -37,7 +37,7 @@ export function TradeModal({ open, onClose, state, cfg, uid, onSend, busy }: { o
   );
   const them = state.players.find((p) => p.id === target);
   return (
-    <Modal open={open} onClose={onClose} title="Negociar">
+    <Modal open={open} onClose={onClose} title={fixedTo ? 'Contraoferta' : 'Negociar'}>
       <div className="space-y-3">
         <div className="flex items-center gap-2">
           <label className="lbl !mb-0" htmlFor="tto">Con</label>

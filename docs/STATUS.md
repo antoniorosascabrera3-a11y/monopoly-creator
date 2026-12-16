@@ -60,3 +60,6 @@ No tengo acceso a tu proyecto de Supabase desde aquí, así que esto está sin p
 
 ## Actualización: cartas especiales, temporizadores, salas públicas, audio
 Ver ROADMAP.md (estado detallado). Despliegue: ejecutar la migración `20261215000000_public_lobbies.sql` y redesplegar la Edge Function `api`.
+
+## Actualización (2026-12-15, noche)
+Cuentas, perfil, tienda, misiones, ranking/competitivo, amigos, chat/emotes, bots en sala, modalidades, resultados con recompensas, contraoferta de tratos, insignias de estados nuevos, indicador de evento y modo espectador. Ajustes reales: calidad 3D, partículas, animaciones reducidas. `tsc`, `typecheck:edge`, 120 pruebas y `vite build` pasan. Sin ejecutar contra Supabase real.

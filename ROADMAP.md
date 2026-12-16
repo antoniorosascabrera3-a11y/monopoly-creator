@@ -13,16 +13,16 @@ Convención: ✅ hecho y probado · 🟡 hecho parcialmente · ⬜ pendiente. Na
 ## Etapas
 | # | Etapa | Estado |
 |---|-------|--------|
-| 1 | Auditoría y corrección de problemas | ✅ (ver "Hallazgos") |
-| 2 | Rediseño visual y UX | 🟡 sistema visual nuevo (fuentes, botones, tarjetas), menú, explorador, crear sala, cartas, temporizador, HUD. Faltan: menú con fondo 3D animado, pantallas de carga con progreso, victoria/derrota, perfil, negociaciones, propiedades |
-| 3 | Cuentas y perfiles | ⬜ |
-| 4 | Temporizadores, lobbies y estabilidad | ✅ temporizadores (servidor+UI), salas públicas (migración+explorador), espacio para lanzar. Pendiente: política de inactividad (sección 23) |
-| 5 | Competitivo, clasificación y rachas | ⬜ |
-| 6 | XP, misiones, logros y recompensas | ⬜ |
-| 7 | Cartas, eventos y modalidades | 🟡 5 cartas especiales listas (motor, UI, 3D, sonido); faltan 11 cartas nuevas, eventos económicos y modalidades |
-| 8 | Personalización, colección, tienda | ⬜ |
-| 9 | Social y bots | ⬜ |
-| 10 | Resultados, optimización y pruebas | ⬜ |
+| 1 | Auditoría y corrección de problemas | ✅ |
+| 2 | Rediseño visual y UX | 🟡 HUD, menú con barra de perfil, resultados, ajustes reales (calidad 3D, partículas, animaciones reducidas). Falta: menú con fondo 3D animado y pantallas de carga con progreso real |
+| 3 | Cuentas y perfiles | ✅ `Account.tsx` (registro desde invitado, login, recuperación), perfil propio/público, RLS. Sin probar contra Supabase real |
+| 4 | Temporizadores, lobbies y estabilidad | ✅ temporizador (barra verde/amarillo/rojo), salas públicas con estados de error, inactividad (3 turnos → bot o eliminación) |
+| 5 | Competitivo, clasificación y rachas | ✅ 9 rangos, Elo multijugador, cola `Compete`, `Ranking`, rachas |
+| 6 | XP, misiones, logros y recompensas | ✅ `Missions`, recompensas idempotentes en servidor |
+| 7 | Cartas, eventos y modalidades | ✅ 15 especiales, 7 eventos, modalidades (selector en Crear sala) |
+| 8 | Personalización, colección, tienda | ✅ solo cosméticos con efecto real: color de ficha (Sala), avatar, marco, título, emotes (chat), efecto de victoria (Resultados). Se quitaron dados/estelas/fondos/diseños de carta hasta implementarlos |
+| 9 | Social y bots | ✅ amigos, invitaciones, bloqueos, chat + emotes (Realtime), bots en sala, revancha |
+| 10 | Resultados, optimización y pruebas | 🟡 resultados completos y 120 pruebas. Falta: carga 3D con progreso, auto-calidad por FPS, pruebas con Supabase real y dos dispositivos |
 
 ## Hecho (con pruebas)
 - **Cartas especiales** (`engine/specials.ts` centraliza probabilidades, duraciones y cantidades): Pot of Gold, Death Note, Bazooka, Antidado, Paso Doble. Salen del Cofre de Comunidad (30 % de las veces; Death Note/Bazooka las menos frecuentes), inventario máx. 4 en `Player.specials`. Acción `useSpecial`. Tests: `tests/specials.test.ts`.
@@ -38,12 +38,12 @@ Convención: ✅ hecho y probado · 🟡 hecho parcialmente · ⬜ pendiente. Na
 ## Hecho en la UI (verificado en navegador, GL por software)
 - `lib/sfx.ts` (19 efectos sintetizados, dedupe 120 ms; eventos derivados de cambios de estado por `seq`, no se repiten al reconectar), `components/CardLayer.tsx` (revelación, activación, Mis cartas + selección de objetivos), `components/specialArt.tsx` (arte original de cada carta), `components/TurnTimer.tsx` (hora del servidor, aviso en ≤5 s), barra espaciadora (una sola vez, no con ventanas/formularios/botón enfocado), `scene3d` (movimiento hacia atrás, un dado, explosión), `Lobbies.tsx` (explorador + crear sala pública/privada + tiempos).
 
-## Pendiente inmediato (orden de trabajo)
-0. Etapas 3, 5, 6, 8, 9, 10 completas y partes de 2 y 7 (ver tabla). Sugerido siguiente: **etapa 3 (cuentas)** porque casi todo lo demás depende de perfiles persistentes: `profiles` con username único, `link guest→account`, RLS, vistas públicas.
-1. UI etapa 4: temporizador visible, barra espaciadora, "Mis cartas", revelación de carta, animaciones de cartas, explorador de salas públicas, opciones de sala (pública/privada, tiempos).
-2. Audio sintetizado (`lib/sfx.ts`) con eventos sin duplicar.
-3. 3D: movimiento hacia atrás (`state.move`), dado único, explosión.
-4. Etapas 2→10 de la lista de arriba.
+## Pendiente inmediato
+1. Ejecutar migraciones `20261215000000_public_lobbies.sql` y `20261216000000_accounts_progression.sql`, redeploy de la Edge Function y probar con 2 dispositivos (nada de cuentas/ranking/chat se ha ejecutado contra un Supabase real).
+2. Escuchar y balancear el audio sintetizado; balancear rangos/recompensas con partidas reales.
+3. Menú 3D animado, carga con progreso real, auto-calidad por FPS.
+4. Implementar (o no) dados de color, estelas de movimiento, fondos y diseños de carta.
+5. Aplicar `moveFx`/`dice` en 3D si se reintroducen en la tienda.
 
 ## Limitaciones conocidas / decisiones
 - El audio es síntesis Web Audio (sin archivos, sin licencias); la calidad subjetiva no se pudo escuchar en el entorno de desarrollo.

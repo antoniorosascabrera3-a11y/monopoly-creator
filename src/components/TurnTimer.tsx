@@ -25,7 +25,7 @@ export function TurnTimer({ timer, who, mine, sound, compact }: { timer: TimerT 
     if (left <= 0 && lastBeep.current !== -2) { lastBeep.current = -2; sfx('timeout', sound); }
   });
   if (!timer) return null;
-  const color = danger ? 'var(--bad)' : warn ? 'var(--warn)' : 'var(--gold)';
+  const color = danger ? '#ef4444' : warn ? '#f5b800' : '#22c55e';
   const R = 15; const C = 2 * Math.PI * R;
   return (
     <div className={`flex items-center gap-2 ${compact ? '' : 'rounded-xl px-2 py-1'}`} role="timer" aria-label={`${LABEL[timer.kind]}: ${secs} segundos`} style={{ background: compact ? undefined : 'color-mix(in srgb, var(--panel) 70%, transparent)' }}>
@@ -33,9 +33,12 @@ export function TurnTimer({ timer, who, mine, sound, compact }: { timer: TimerT 
         <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90"><circle cx="18" cy="18" r={R} fill="none" stroke="var(--line)" strokeWidth="3.5" /><circle cx="18" cy="18" r={R} fill="none" stroke={color} strokeWidth="3.5" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: 'stroke-dashoffset .25s linear, stroke .3s' }} /></svg>
         <motion.span className="absolute inset-0 flex items-center justify-center text-[11px] font-extrabold tabular-nums" style={{ color }} animate={danger ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={{ duration: 0.5, repeat: danger ? Infinity : 0 }}>{waiting ? <Timer size={14} /> : secs}</motion.span>
       </div>
-      <div className="min-w-0 leading-tight">
+      <div className="min-w-0 leading-tight" style={{ minWidth: compact ? 120 : 140 }}>
         <div className="truncate text-[11px] font-extrabold uppercase tracking-wider" style={{ color }}>{LABEL[timer.kind]}</div>
         <div className="muted truncate text-[11px]">{waiting ? 'Moviendo ficha…' : mine ? 'Es tu momento' : `Espera a ${who}`}</div>
+        <div className="mt-1 h-2 overflow-hidden rounded-full" style={{ background: 'color-mix(in srgb, var(--ink) 18%, transparent)' }} aria-hidden>
+          <div className="h-full rounded-full" style={{ width: `${Math.round(frac * 100)}%`, background: color, boxShadow: danger ? `0 0 8px ${color}` : undefined, transition: 'width .25s linear, background .4s' }} />
+        </div>
       </div>
     </div>
   );

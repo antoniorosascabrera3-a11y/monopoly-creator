@@ -8,6 +8,16 @@ export const SPECIAL_THEME: Record<SpecialId, { a: string; b: string; ink: strin
   bazooka: { a: '#ff9a3c', b: '#8a1c0b', ink: '#fff3e3', glow: '#ff5a1f', tag: 'Ataque' },
   antidado: { a: '#4fd1c5', b: '#0d4f63', ink: '#eafffd', glow: '#2dd4bf', tag: 'Movimiento' },
   pasoDoble: { a: '#8b5cf6', b: '#1e1b6e', ink: '#f1eaff', glow: '#a78bfa', tag: 'Movimiento' },
+  swap: { a: '#34d399', b: '#064e3b', ink: '#ecfff6', glow: '#34d399', tag: 'Movimiento' },
+  freeze: { a: '#bae6fd', b: '#0c4a6e', ink: '#062a40', glow: '#7dd3fc', tag: 'Ataque' },
+  audit: { a: '#fde68a', b: '#78350f', ink: '#2c1a05', glow: '#fbbf24', tag: 'Información' },
+  smartInvest: { a: '#86efac', b: '#14532d', ink: '#f0fff4', glow: '#4ade80', tag: 'Economía' },
+  repair: { a: '#fdba74', b: '#7c2d12', ink: '#fff5ea', glow: '#fb923c', tag: 'Defensa' },
+  mirror: { a: '#e5e7eb', b: '#334155', ink: '#0f172a', glow: '#cbd5e1', tag: 'Defensa' },
+  precisionDie: { a: '#fca5a5', b: '#7f1d1d', ink: '#fff1f1', glow: '#f87171', tag: 'Movimiento' },
+  emergencyBank: { a: '#fcd34d', b: '#1f2937', ink: '#fff8e1', glow: '#f59e0b', tag: 'Economía' },
+  luckSteal: { a: '#c4b5fd', b: '#312e81', ink: '#f5f0ff', glow: '#a78bfa', tag: 'Ataque' },
+  lastChance: { a: '#fecdd3', b: '#9f1239', ink: '#fff0f3', glow: '#fb7185', tag: 'Defensa' },
 };
 
 const Pip = ({ x, y, r = 5 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill="#10202e" />;
@@ -49,6 +59,16 @@ const ART: Record<SpecialId, ReactNode> = {
     <g transform="rotate(10 130 90)"><rect x="100" y="60" width="62" height="62" rx="12" fill="#fff" stroke="#1e1b6e" strokeWidth="4" /><Pip x={116} y={76} /><Pip x={146} y={76} /><Pip x={116} y={106} /><Pip x={146} y={106} /><Pip x={131} y={91} /></g>
     <g stroke="#ffd23f" strokeWidth="9" strokeLinecap="round" strokeLinejoin="round" fill="none"><path d="M150 18 L170 34 L150 50" /><path d="M170 18 L190 34 L170 50" opacity="0.7" /></g>
   </g>),
+  swap: (<g><circle cx="64" cy="70" r="26" fill="#10b981" stroke="#043d2b" strokeWidth="4" /><circle cx="136" cy="70" r="26" fill="#f9fafb" stroke="#043d2b" strokeWidth="4" /><g stroke="#ecfff6" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" fill="none"><path d="M70 30 Q100 6 130 30 M122 20 L132 32 L116 36" /><path d="M130 110 Q100 134 70 110 M78 120 L68 108 L84 104" /></g></g>),
+  freeze: (<g><g stroke="#e0f6ff" strokeWidth="6" strokeLinecap="round">{[0, 60, 120].map((a) => <g key={a} transform={`rotate(${a} 100 70)`}><line x1="100" y1="16" x2="100" y2="124" /><path d="M100 34 L88 26 M100 34 L112 26 M100 106 L88 114 M100 106 L112 114" /></g>)}</g><circle cx="100" cy="70" r="10" fill="#fff" /></g>),
+  audit: (<g><rect x="52" y="24" width="76" height="98" rx="8" fill="#fffbe9" stroke="#5b3a07" strokeWidth="3" />{[44, 60, 76, 92].map((y) => <line key={y} x1="64" y1={y} x2="116" y2={y} stroke="#9a7b3a" strokeWidth="3" />)}<circle cx="136" cy="86" r="24" fill="#e0f2fe" fillOpacity="0.8" stroke="#3b2a06" strokeWidth="5" /><line x1="153" y1="104" x2="176" y2="128" stroke="#3b2a06" strokeWidth="8" strokeLinecap="round" /></g>),
+  smartInvest: (<g><path d="M30 118 L70 82 L96 98 L150 40" stroke="#eafff0" strokeWidth="9" fill="none" strokeLinecap="round" strokeLinejoin="round" /><path d="M128 36 H152 V60" stroke="#eafff0" strokeWidth="9" fill="none" strokeLinecap="round" strokeLinejoin="round" /><circle cx="52" cy="48" r="20" fill="#fde047" stroke="#7a5b00" strokeWidth="3" /><text x="52" y="56" textAnchor="middle" fontSize="24" fontWeight="800" fill="#7a5b00">%</text></g>),
+  repair: (<g><path d="M52 126 V74 L100 34 L148 74 V126 Z" fill="#fff4e5" stroke="#5a2a0a" strokeWidth="4" /><rect x="88" y="92" width="24" height="34" fill="#c2410c" /><g transform="rotate(35 150 40)"><rect x="140" y="12" width="14" height="62" rx="5" fill="#6b7280" stroke="#111" strokeWidth="3" /><rect x="128" y="8" width="38" height="16" rx="5" fill="#9ca3af" stroke="#111" strokeWidth="3" /></g></g>),
+  mirror: (<g><ellipse cx="100" cy="70" rx="44" ry="58" fill="#e8f2fb" stroke="#475569" strokeWidth="6" /><path d="M70 40 Q98 30 118 56" stroke="#fff" strokeWidth="8" fill="none" strokeLinecap="round" opacity="0.9" /><path d="M76 84 Q100 100 124 84" stroke="#94a3b8" strokeWidth="5" fill="none" strokeLinecap="round" /><Star cx={150} cy={30} r={9} n={4} k={0.3} fill="#fff" /></g>),
+  precisionDie: (<g><rect x="56" y="30" width="88" height="88" rx="16" fill="#fff" stroke="#6b0f0f" strokeWidth="4" /><Pip x={80} y={54} /><Pip x={120} y={54} /><Pip x={80} y={94} /><Pip x={120} y={94} /><g stroke="#ff4d4d" strokeWidth="4" fill="none"><circle cx="100" cy="74" r="40" /><path d="M100 22 V40 M100 108 V126 M48 74 H66 M134 74 H152" /></g><circle cx="100" cy="74" r="5" fill="#ff4d4d" /></g>),
+  emergencyBank: (<g><path d="M40 62 L100 26 L160 62 Z" fill="#fef3c7" stroke="#1f2937" strokeWidth="4" /><rect x="50" y="62" width="100" height="56" fill="#fffbeb" stroke="#1f2937" strokeWidth="4" />{[64, 88, 112, 136].map((x) => <rect key={x} x={x - 6} y="68" width="12" height="44" fill="#d6b45a" />)}<rect x="40" y="118" width="120" height="12" fill="#1f2937" /><circle cx="150" cy="40" r="16" fill="#ef4444" stroke="#7f1d1d" strokeWidth="3" /><path d="M150 32 V48 M142 40 H158" stroke="#fff" strokeWidth="5" strokeLinecap="round" /></g>),
+  luckSteal: (<g><path d="M100 20 C100 20 54 34 54 70 C54 100 100 124 100 124 C100 124 146 100 146 70 C146 34 100 20 100 20Z" fill="#ede9fe" stroke="#2e1065" strokeWidth="4" /><g fill="#16a34a" stroke="#14532d" strokeWidth="2">{[[84, 62], [116, 62], [100, 84], [100, 44]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="13" />)}</g><path d="M150 100 L176 78 L166 106 L180 112" stroke="#2e1065" strokeWidth="6" fill="none" strokeLinecap="round" strokeLinejoin="round" /></g>),
+  lastChance: (<g><path d="M100 120 C34 80 40 34 76 34 C92 34 100 46 100 46 C100 46 108 34 124 34 C160 34 166 80 100 120Z" fill="#ffe4e6" stroke="#881337" strokeWidth="4" /><path d="M100 46 L90 70 L108 74 L96 100" stroke="#e11d48" strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round" /><g stroke="#fff" strokeWidth="5" strokeLinecap="round"><path d="M154 22 V40 M145 31 H163" /></g></g>),
 };
 
 export function SpecialArt({ id, className = '' }: { id: SpecialId; className?: string }) {

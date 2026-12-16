@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { Bot, X } from 'lucide-react';
+import { SHOP } from '@engine/index.ts';
 import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { useRoom, type Room as RoomT, type RP } from '../lib/useRoom';
@@ -8,11 +10,12 @@ import { TokenIcon } from '../components/ui';
 import { PIECES, pieceAssignments, pieceName, pieceOfToken, pieceToken } from '@engine/index.ts';
 import { thumbUrl } from '../utils/vehicles3d';
 import { Game } from './Game';
+import { ChatDock } from '../components/ChatDock';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 
 export function Lobby({ room, players, online, reload }: { room: Room_; players: RP[]; online: Set<string>; reload: () => Promise<void> }) {
-  const { uid, go, toast } = useApp();
+  const { uid, go, toast, me: prof } = useApp();
   const me = players.find((p) => p.user_id === uid);
   const isHost = room.host === uid;
   const [saved, setSaved] = useState<SavedToken[]>([]);
@@ -28,13 +31,17 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
   const takenCol = (c: string) => players.some((p) => p.user_id !== uid && p.color === c);
   const link = `${location.origin}${location.pathname}?sala=${room.code}`;
   const r = room.config.rules;
+  const bots = (room.bots ?? []) as { id: string; name: string; token: string; color: string; level: string }[];
+  const total = players.length + bots.length;
+  const ownedColors = SHOP.filter((i) => i.type === 'tokenColor' && (prof?.inventory ?? []).includes(i.id)).map((i) => i.value!).filter((c) => !PRESET_COLORS.includes(c));
+  const botOp = async (body: Record<string, unknown>) => { try { await api({ roomId: room.id, ...body }); await reload(); } catch (e) { toast(msg(e), 'err'); } };
 
   return (
     <div className="mx-auto w-full max-w-3xl px-4 pb-16 pt-4">
       <div className="mb-4 flex items-center gap-3">
         <button className="btn !px-3 !py-1.5" onClick={() => go({ name: 'menu' })}>← Menú</button>
         <h1 className="display text-2xl">{room.name || 'Sala de espera'}</h1>
-        <span className="chip">{room.is_public ? 'Pública' : 'Privada'}</span>
+        <span className="chip">{room.ranked ? 'Clasificatoria' : room.is_public ? 'Pública' : 'Privada'}</span>{room.mode && room.mode !== 'classic' && <span className="chip">{room.mode}</span>}
       </div>
 
       <div className="panel mb-4 p-4 text-center">
@@ -48,7 +55,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
 
       <div className="grid gap-4 md:grid-cols-2">
         <div className="panel p-4">
-          <h2 className="display mb-2 text-lg">Jugadores ({players.length}/6)</h2>
+          <h2 className="display mb-2 text-lg">Jugadores ({total}/6)</h2>
           <ul className="space-y-2">
             {players.map((p) => (
               <li key={p.user_id} className="flex items-center gap-2">
@@ -57,7 +64,9 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
                 <span title={online.has(p.user_id) ? 'Conectado' : 'Desconectado'} className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: online.has(p.user_id) ? 'var(--ok)' : '#9ca3af' }} />
               </li>
             ))}
+            {bots.map((b) => <li key={b.id} className="flex items-center gap-2"><TokenIcon token={b.token} color={b.color} size={34} /><span className="min-w-0 flex-1"><span className="block truncate font-semibold"><Bot size={13} className="mr-1 inline" />{b.name}</span><span className="muted block text-xs">Bot controlado por el servidor</span></span>{isHost && <button className="btn !p-1.5" aria-label="Quitar bot" onClick={() => botOp({ op: 'removeBot', botId: b.id })}><X size={14} /></button>}</li>)}
           </ul>
+          {isHost && !room.ranked && <div className="mt-3 space-y-2 border-t pt-3" style={{ borderColor: 'var(--line)' }}><div className="flex flex-wrap items-center gap-1.5"><span className="text-xs font-bold">Añadir bot:</span>{(['easy', 'normal', 'hard'] as const).map((l) => <button key={l} className="btn !py-1 text-xs" disabled={total >= 6} onClick={() => botOp({ op: 'addBot', level: l })}>{l === 'easy' ? 'Fácil' : l === 'normal' ? 'Normal' : 'Difícil'}</button>)}</div><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={!!r.botReplace} onChange={(e) => botOp({ op: 'setBotReplace', value: e.target.checked })} />Reemplazar por un bot a quien se ausente (3 turnos sin actuar)</label><p className="muted text-[11px]">Los bots son jugadores automáticos, siempre identificados. Las partidas con bots no dan puntos competitivos.</p></div>}
           <p className="muted mt-3 text-xs">Dinero inicial ${r.startMoney} · Salida ${r.goSalary} · {r.auctions ? 'con' : 'sin'} subastas · {r.mortgages ? 'con' : 'sin'} hipotecas{r.maxTurns ? ` · máx. ${r.maxTurns} rondas` : ''} · lanzar {r.rollSeconds ? `${r.rollSeconds} s` : 'sin límite'} · gestionar {r.manageSeconds ? `${r.manageSeconds} s` : 'sin límite'}{r.specialCards ? ' · cartas especiales' : ''}</p>
         </div>
 
@@ -82,7 +91,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
             })}
           </ul>
           <div className="mb-3 flex flex-wrap gap-1.5">
-            {PRESET_COLORS.map((c) => <button key={c} disabled={takenCol(c)} onClick={() => patch({ color: c })} aria-label={`Color ${c}`} className="h-7 w-7 rounded-full ring-1 ring-black/30 disabled:opacity-25" style={{ background: c, outline: me?.color === c ? '3px solid var(--gold)' : undefined, outlineOffset: 1 }} />)}
+            {[...PRESET_COLORS, ...ownedColors].map((c) => <button key={c} disabled={takenCol(c)} onClick={() => patch({ color: c })} aria-label={`Color ${c}`} className="h-7 w-7 rounded-full ring-1 ring-black/30 disabled:opacity-25" style={{ background: c, outline: me?.color === c ? '3px solid var(--gold)' : undefined, outlineOffset: 1 }} />)}
           </div>
           <details className="text-sm"><summary className="muted cursor-pointer">Usar emoji o imagen propia (en 3D se te asignará una pieza libre)</summary>
           {saved.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{saved.map((sv, i) => <button key={i} disabled={takenTok(sv.token)} onClick={() => patch({ token: sv.token })} aria-label="Usar ficha guardada" className="rounded-full p-0.5 disabled:opacity-30"><TokenIcon token={sv.token} color={me?.color ?? '#475569'} size={30} /></button>)}</div>}
@@ -99,12 +108,13 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         {isHost ? (
-          <button className="btn btn-brand" disabled={players.length < 2} onClick={async () => { try { await api({ op: 'start', roomId: room.id }); await reload(); } catch (e) { toast(msg(e), 'err'); } }}>Iniciar partida</button>
+          <button className="btn btn-brand" disabled={total < 2} onClick={async () => { try { await api({ op: 'start', roomId: room.id }); await reload(); } catch (e) { toast(msg(e), 'err'); } }}>Iniciar partida</button>
         ) : <span className="muted text-sm">Esperando a que el anfitrión inicie la partida…</span>}
-        {isHost && players.length < 2 && <span className="muted text-sm">Necesitas al menos 2 jugadores.</span>}
+        {isHost && total < 2 && <span className="muted text-sm">Necesitas al menos 2 jugadores.</span>}
         <span className="flex-1" />
         <button className="btn" onClick={async () => { try { await api({ op: 'leave', roomId: room.id }); go({ name: 'menu' }); } catch (e) { toast(msg(e), 'err'); } }}>Salir de la sala</button>
       </div>
+      <ChatDock roomId={room.id} uid={uid} />
     </div>
   );
 }

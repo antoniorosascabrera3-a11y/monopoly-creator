@@ -62,3 +62,6 @@ select.hud-btn { appearance: auto; padding-right: .4rem; }
 @keyframes shimmer { to { background-position: 200% center; } }
 .gold-text { background: linear-gradient(90deg, var(--gold), var(--gold2), var(--gold)); background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 6s linear infinite; }
 .money-pill { display: inline-flex; align-items: center; gap: .3rem; padding: .22rem .7rem; border-radius: 999px; font-weight: 900; font-variant-numeric: tabular-nums; background: linear-gradient(180deg, var(--gold2), var(--gold)); color: #3a2800; box-shadow: inset 0 -2px 0 #0002; }
+
+@keyframes shake { 0%,100% { transform: translateX(0) } 20% { transform: translateX(-5px) } 40% { transform: translateX(5px) } 60% { transform: translateX(-3px) } 80% { transform: translateX(3px) } }
+.shake { animation: shake .45s ease-in-out; }

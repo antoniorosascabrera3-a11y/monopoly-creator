@@ -286,7 +286,7 @@ describe('simulación con cartas especiales y vencimientos del servidor', () => 
           const sp = me.specials?.find((id) => !specialBlock(s, c, actor, id));
           if (sp && rnd() < 0.7) {
             const rivals = s.players.filter((p) => !p.bankrupt && p.id !== actor);
-            a = { type: 'useSpecial', card: sp, targets: sp === 'bazooka' ? rivals.slice(0, 2).map((p) => p.id) : [rivals[0]?.id], choice: (['rent', 'jail', 'money'] as const)[Math.floor(rnd() * 3)] };
+            a = { type: 'useSpecial', card: sp, targets: sp === 'bazooka' ? rivals.slice(0, 2).map((p) => p.id) : [rivals[0]?.id], choice: (['rent', 'jail', 'money'] as const)[Math.floor(rnd() * 3)], value: 1 + Math.floor(rnd() * 6), tile: (s.destroyed?.[actor] ?? [])[0] };
             specialsUsed++;
           } else if (s.phase === 'buy' && can(s, { type: 'buy' }, actor, c) && rnd() < 0.7) a = { type: 'buy' };
           else if (s.phase === 'debt' && can(s, { type: 'payDebt' }, actor, c)) a = { type: 'payDebt' };
