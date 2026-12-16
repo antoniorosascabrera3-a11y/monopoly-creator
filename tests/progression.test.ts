@@ -62,7 +62,7 @@ describe('catálogo y resultados', () => {
   });
   it('summarize incluye a los eliminados aunque falte el orden de eliminación', () => {
     const cfg = classicConfig(); const s = createGame([{ id: 'a', name: 'A', token: 'x', color: '#111' }, { id: 'b', name: 'B', token: 'y', color: '#222' }], cfg, Math.random, 0);
-    s.players[1].bankrupt = true; s.winner = 'a'; s.phase = 'over';
+    s.players.find((p) => p.id === 'b')!.bankrupt = true; s.winner = 'a'; s.phase = 'over';
     const m = summarize(s, cfg);
     expect(m.players.map((p) => p.id)).toEqual(['a', 'b']); expect(m.players[0].place).toBe(1);
   });
