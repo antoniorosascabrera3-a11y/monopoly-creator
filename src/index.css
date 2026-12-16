@@ -16,7 +16,8 @@
   --shadow: 0 14px 34px -14px rgb(0 0 0 / .8);
 }
 html, body, #root { height: 100%; }
-body { margin: 0; background: radial-gradient(1200px 600px at 15% -10%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 60%), radial-gradient(900px 500px at 100% 0%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 60%), var(--bg); color: var(--ink); font-family: "Nunito Variable", system-ui, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
+html { background-color: var(--bg); }
+body { margin: 0; background: radial-gradient(1200px 600px at 15% -10%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 60%), radial-gradient(900px 500px at 100% 0%, color-mix(in srgb, var(--brand) 12%, transparent), transparent 60%), var(--bg); background-repeat: no-repeat; background-attachment: fixed; color: var(--ink); font-family: "Nunito Variable", system-ui, "Segoe UI", sans-serif; -webkit-tap-highlight-color: transparent; }
 .display { font-family: var(--display); font-weight: 400; letter-spacing: .01em; }
 .panel { background: linear-gradient(180deg, var(--panel), var(--panel2)); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
 .muted { color: var(--muted); }
