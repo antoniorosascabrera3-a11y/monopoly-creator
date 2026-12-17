@@ -1,6 +1,7 @@
 import { MotionConfig } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { Analytics } from '@vercel/analytics/react';
 import { AppCtx, type Ctx, type Draft, type View } from './lib/ctx';
 import { ensureUser, supabase } from './lib/supabase';
 import { Menu } from './screens/Menu';
@@ -98,6 +99,7 @@ export default function App() {
           ))}
         </AnimatePresence>
       </div>
+      <Analytics />
     </MotionConfig>
     </AppCtx.Provider>
   );
