@@ -460,7 +460,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
             <TokenIcon token={cp.token} color={cp.color} size={30} />
             <div className="min-w-0 leading-tight">
               <div className="truncate text-sm font-bold">{myTurn ? 'Tu turno' : `Turno de ${cp.name}`}</div>
-              <div className="muted truncate text-xs">{myTurn || state.phase === 'over' ? hint : lastLog}</div>
+              <div className="muted truncate text-xs">{(myTurn || state.phase === 'over') && !(state.phase === 'roll' && !cp.inJail) ? hint : lastLog}</div>
             </div>
           </div>
           {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} />}
@@ -490,7 +490,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
           <div className="panel flex flex-col gap-2 p-3" aria-live="polite">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold">{hint}</span>
+              <span className="text-sm font-semibold">{state.phase === 'roll' && myTurn && !cp.inJail ? '' : hint}</span>
               <span className="flex-1" />
               {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} compact />}
               {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={me.money} /></span>}
