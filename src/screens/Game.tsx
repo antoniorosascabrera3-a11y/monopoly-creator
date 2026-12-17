@@ -286,7 +286,6 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const au = state.auction; const debt = state.debt;
   const buildGroups = buildableGroups(state, cfg, uid);
   const myProps = Object.entries(state.props).filter(([, o]) => o.owner === uid).map(([k, o]) => ({ i: +k, o, t: cfg.board[+k] }));
-  const hint = state.phase === 'over' ? 'Partida terminada' : !myTurn ? `Turno de ${cp.name}` : state.phase === 'roll' ? (cp.inJail ? 'Estás en la cárcel: saca dobles, paga la fianza o usa tu carta' : 'Lanza los dados') : state.phase === 'buy' ? (buyReady ? '¿Compras esta propiedad?' : 'Avanzando…') : state.phase === 'end' ? 'Construye, hipoteca o termina tu turno' : state.phase === 'debt' ? 'Tienes una deuda pendiente' : '';
 
   const center = (
     <>
@@ -458,10 +457,6 @@ export function Game({ room, players, state, online, connected, reload }: { room
         <div className="hud-bar pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 p-2" aria-live="polite">
           <div className="flex min-w-0 flex-1 items-center gap-2" style={{ flexBasis: '11rem' }}>
             <TokenIcon token={cp.token} color={cp.color} size={30} />
-            <div className="min-w-0 leading-tight">
-              <div className="truncate text-sm font-bold">{myTurn ? 'Tu turno' : `Turno de ${cp.name}`}</div>
-              <div className="muted truncate text-xs">{(myTurn || state.phase === 'over') && !(state.phase === 'roll' && !cp.inJail) ? hint : lastLog}</div>
-            </div>
           </div>
           {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} />}
           {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={me.money} /></span>}
@@ -490,7 +485,6 @@ export function Game({ room, players, state, online, connected, reload }: { room
 
           <div className="panel flex flex-col gap-2 p-3" aria-live="polite">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-semibold">{state.phase === 'roll' && myTurn && !cp.inJail ? '' : hint}</span>
               <span className="flex-1" />
               {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} compact />}
               {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={me.money} /></span>}
