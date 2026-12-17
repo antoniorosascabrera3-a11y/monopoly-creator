@@ -14,7 +14,7 @@ export function MoneyFloats({ floats }: { floats: Float[] }) {
           const gain = f.delta > 0; const big = Math.min(1, Math.log10(Math.max(10, Math.abs(f.delta))) / 3.4); const size = 22 + big * 20;
           const col = gain ? '#22e06b' : '#ff3b4a';
           return (
-            <motion.div key={f.key} className="absolute font-black tabular-nums" style={{ left: f.x, top: f.y, color: col, fontSize: size, transform: 'translateX(-50%)', textShadow: `0 2px 0 #000a, 0 0 ${10 + big * 18}px ${col}` }}
+            <div key={f.key} className="absolute" style={{ left: f.x, top: f.y, width: 0, height: 0 }}><motion.div className="absolute -translate-x-1/2 whitespace-nowrap rounded-full px-3 py-0.5 font-black tabular-nums" style={{ left: 0, top: 0, color: col, fontSize: size * 0.8, background: 'rgba(12,16,28,.88)', border: `2px solid ${col}`, boxShadow: `0 0 ${8 + big * 16}px ${col}88`, lineHeight: 1.2 }}
               initial={gain ? { y: 0, scale: 0.4, opacity: 0 } : { y: -6, scale: 1.8, opacity: 0, x: 0 }}
               animate={gain ? { y: -70 - big * 30, scale: [0.4, 1.35, 1], opacity: [0, 1, 1, 0] } : { y: [-6, 0, 36], scale: [1.8, 1, 0.95], opacity: [0, 1, 1, 0], x: [0, -5, 5, -3, 0] }}
               exit={{ opacity: 0 }} transition={{ duration: 1.5, times: [0, 0.2, 0.7, 1] }}>
@@ -23,7 +23,7 @@ export function MoneyFloats({ floats }: { floats: Float[] }) {
                 <motion.span key={i} className="absolute left-1/2 top-1/2 h-2.5 w-2.5 rounded-full" style={{ background: 'radial-gradient(circle at 35% 30%, #fff6b0, #e0a100)', boxShadow: '0 0 6px #ffd23f' }}
                   initial={{ x: 0, y: 0, opacity: 0 }} animate={{ x: (i - 4) * 12, y: [0, -30 - (i % 3) * 14, 20], opacity: [0, 1, 0] }} transition={{ duration: 1.2, delay: 0.1 + i * 0.04 }} />
               ))}
-            </motion.div>
+            </motion.div></div>
           );
         })}
       </AnimatePresence>
@@ -46,7 +46,7 @@ export function CountUp({ value, ms = 800 }: { value: number; ms?: number }) {
 export function anchorOf(pid: string): { x: number; y: number } {
   const el = document.querySelector(`[data-pl="${pid}"]`) as HTMLElement | null;
   if (!el) return { x: innerWidth / 2, y: innerHeight * 0.3 };
-  const r = el.getBoundingClientRect(); return { x: Math.min(innerWidth - 60, Math.max(60, r.left + r.width / 2)), y: r.top + Math.min(r.height, 30) };
+  const r = el.getBoundingClientRect(); return { x: Math.min(innerWidth - 60, Math.max(60, r.left + r.width / 2)), y: r.bottom + 2 };
 }
 
 /* ───────── Resultado de los dados: solo el número final ───────── */

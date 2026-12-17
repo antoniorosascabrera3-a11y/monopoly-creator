@@ -159,7 +159,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const rollKey = `${state.turnCount}-${state.doubles}-${state.dice?.join(',') ?? ''}`;
   const seen = useRef<{ seq: number; fx: number; state: GameState }>({ seq: state.seq, fx: state.fx?.id ?? 0, state });
   const [reveal, setReveal] = useState<Extract<Fx, { kind: 'draw' }> | null>(null);
-  const [pendingReveal, setPendingReveal] = useState<Extract<Fx, { kind: 'draw' }> | null>(null);
+  const [pendingReveal, setPendingReveal] = useState<{ fx: Extract<Fx, { kind: 'draw' }>; key: string; at: number } | null>(null);
   const [activation, setActivation] = useState<Extract<Fx, { kind: 'use' }> | null>(null);
   const [cardsOpen, setCardsOpen] = useState(false);
   const keyOf = (g: GameState) => `${g.turnCount}-${g.doubles}-${g.dice?.join(',') ?? ''}`;
@@ -227,7 +227,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
     if (prevS.turn !== state.turn && state.players[state.turn].id === uid && state.phase !== 'over') { toast('¡Es tu turno!', 'ok'); later('turn', 400); }
     const fx = state.fx;
     if (fx && fx.id > lastFx) {
-      if (fx.kind === 'draw') { if (view3d || !rolled) setPendingReveal(fx); else setTimeout(() => setPendingReveal(fx), ROLL_MS); }
+      if (fx.kind === 'draw') { const pend = (f: typeof fx) => setPendingReveal({ fx: f, key: keyOf(state), at: Date.now() }); if (view3d || !rolled) pend(fx); else setTimeout(() => pend(fx), ROLL_MS); }
       else if (fx.kind === 'event') { setEventFx(EVENT_CONFIG[fx.event].name + ': ' + EVENT_CONFIG[fx.event].text); later('event', 200); setTimeout(() => setEventFx(null), 5000); }
       else { setActivation(fx); sfx(fx.special, sound); }
     }
@@ -242,16 +242,17 @@ export function Game({ room, players, state, online, connected, reload }: { room
     const t = setTimeout(() => setForced(rollKey), 4000); return () => clearTimeout(t);
   }, [view3d, state.phase, myTurn, buyReady, rollKey]);
 
-  // La carta se revela cuando la ficha ya aterrizó (o a los 9 s como máximo).
+  // La carta se revela cuando la ficha DE ESA TIRADA ya aterrizó, o como máximo 3 s después de sacarla (plazo fijo: otros cambios no lo reinician).
+  // Si mientras tanto ya tiró otro jugador, se muestra enseguida para no confundirla con la tirada nueva.
   useEffect(() => {
     if (!pendingReveal) return;
     const show = () => {
-      const r = pendingReveal; setReveal(r); setPendingReveal(null);
+      const r = pendingReveal.fx; setReveal(r); setPendingReveal(null);
       if (r.deck === 'chance') sfx('shuffle', sound); else setTimeout(() => sfx('chest', sound), 350);
       setTimeout(() => { sfx('reveal', sound); if (r.special) setTimeout(() => sfx(r.special!, sound), 150); }, 850);
     };
-    if (!view3d || settledKey === rollKey) { show(); return; }
-    const t = setTimeout(show, 4000); return () => clearTimeout(t);
+    if (!view3d || settledKey === pendingReveal.key || rollKey !== pendingReveal.key) { show(); return; }
+    const t = setTimeout(show, Math.max(0, pendingReveal.at + 3000 - Date.now())); return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingReveal, settledKey, rollKey, view3d]);
 
