@@ -1,5 +1,5 @@
 import type { NormSpec } from './gltfLoader';
-import { FREE_PIECES, PIECES, pieceAssignments, pieceName, isPremiumPiece, type FreePieceId, type PieceId } from '@engine/index.ts';
+import { FREE_PIECES, PIECES, pieceAssignments, pieceName, pieceStyle, isPremiumPiece, type FreePieceId, type PieceId } from '@engine/index.ts';
 
 /** Largo de una ficha sola en su casilla (unidades del tablero; una casilla mide ~119). */
 export const VEHICLE_LENGTH = 74;
@@ -23,8 +23,10 @@ const SPECS: Record<FreePieceId, Pick<NormSpec, 'yaw' | 'fit' | 'trim'>> = {
 /** Solo las fichas gratuitas son modelos .glb; las premium se construyen por código (premiumPieces.ts). */
 export const VEHICLES = FREE_PIECES.map((p) => ({ id: p.id, name: p.name, ...SPECS[p.id] }));
 export const vehicleById = (id: FreePieceId) => VEHICLES.find((v) => v.id === id)!;
-export { pieceAssignments, pieceName, isPremiumPiece, PIECES };
+export { pieceAssignments, pieceName, pieceStyle, isPremiumPiece, PIECES };
 export type { PieceId };
 /** Miniaturas cuyos colores pueden recorrer el arcoíris con CSS (la corona y el taco son de oro/tortilla: esos colores no cambian). */
-export const rgbThumb = (id: string) => isPremiumPiece(id) && id !== 'crown' && id !== 'taco';
+/** Las miniaturas de las fichas RGB cambian de color solas (filtro de matiz); las normales y las que ya llevan colores fijos (corona, taco, etc.) no. */
+export const rgbThumb = (id: string) => pieceStyle(id) === 'rgb' && isPremiumPiece(id) && !FIXED_COLOR.has(id);
+const FIXED_COLOR = new Set<string>(['crown', 'taco']);
 export const thumbUrl = (id: string) => `${import.meta.env.BASE_URL}pieces/${id}.png`;

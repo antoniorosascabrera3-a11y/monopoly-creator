@@ -37,8 +37,8 @@ export default function App() {
   const [me, setMe] = useState<MeData | null>(null); const [guest, setGuest] = useState(true); const [email, setEmail] = useState<string | null>(null);
   const [quality, setQualityS] = useState<'auto' | 'high' | 'low'>(() => ls.get('mc.quality', 'auto') as 'auto'); const [anim, setAnimS] = useState(() => Number(ls.get('mc.anim', '1') ?? 1)); const [particles, setParticlesS] = useState(() => ls.get('mc.particles', 'on') === 'on');
   const [toasts, setToasts] = useState<{ id: number; msg: string; kind: 'ok' | 'err' }[]>([]);
-  const initial = new URLSearchParams(location.search).get('sala');
-  const [view, setView] = useState<View>(initial ? { name: 'join', code: initial } : { name: 'menu' });
+  const qs = new URLSearchParams(location.search); const initial = qs.get('sala'); const pago = qs.get('pago'); const sid = qs.get('session_id') ?? undefined;
+  const [view, setView] = useState<View>(initial ? { name: 'join', code: initial } : pago === 'ok' || pago === 'cancelado' ? { name: 'shop', tab: 'gems', payment: { result: pago, sessionId: sid && /^cs_(test|live)_[A-Za-z0-9]+$/.test(sid) ? sid : undefined } } : { name: 'menu' });
 
   useEffect(() => { document.documentElement.classList.toggle('dark', theme === 'dark'); }, [theme]);
   useEffect(() => { document.documentElement.dataset.anim = anim === 0 ? '0' : '1'; }, [anim]); // las miniaturas RGB solo cambian de color si las animaciones están activas
@@ -83,7 +83,7 @@ export default function App() {
       <Suspense fallback={<div className="flex h-full items-center justify-center muted">Cargando…</div>}>
         {view.name === 'profile' && <ProfileScreen userId={view.userId} />}
         {view.name === 'auth' && <Auth mode={view.mode} />}
-        {view.name === 'shop' && <Shop />}
+        {view.name === 'shop' && <Shop tab={view.tab} payment={view.payment} />}
         {view.name === 'missions' && <Missions />}
         {view.name === 'ranking' && <Ranking />}
         {view.name === 'compete' && <Compete />}

@@ -26,12 +26,12 @@ export class RgbCtl {
   tick(t: number) { this.t = this.animated ? t : RgbCtl.STILL; this.uTime.value = this.t; for (const b of this.bound) b.m.color.setHSL(this.hue(b.off), 1, b.light, THREE.SRGBColorSpace); }
 }
 
-export interface RgbOpts { color?: number; mix?: number; glow?: number; rim?: number; flow?: number; metalness?: number; roughness?: number; opacity?: number; side?: THREE.Side; flat?: boolean }
+export interface RgbOpts { color?: number; map?: THREE.Texture | null; bumpMap?: THREE.Texture | null; mix?: number; glow?: number; rim?: number; flow?: number; metalness?: number; roughness?: number; opacity?: number; side?: THREE.Side; flat?: boolean }
 
 /** Material estándar al que se le añade un color que recorre el arcoíris (o un matiz fijo), brillo propio y borde luminoso (fresnel). */
 export function rgbMaterial(ctl: RgbCtl, o: RgbOpts = {}): THREE.MeshStandardMaterial {
   const op = o.opacity ?? 1;
-  const m = new THREE.MeshStandardMaterial({ color: o.color ?? 0x1c2030, metalness: o.metalness ?? 0.35, roughness: o.roughness ?? 0.4, transparent: op < 1, opacity: op, side: o.side ?? THREE.FrontSide, flatShading: !!o.flat });
+  const m = new THREE.MeshStandardMaterial({ color: o.color ?? 0x1c2030, map: o.map ?? null, bumpMap: o.bumpMap ?? null, metalness: o.metalness ?? 0.35, roughness: o.roughness ?? 0.4, transparent: op < 1, opacity: op, side: o.side ?? THREE.FrontSide, flatShading: !!o.flat });
   if (op < 1) m.depthWrite = op > 0.85;
   const uMix = { value: o.mix ?? 0.9 }, uGlow = { value: o.glow ?? 0.5 }, uRim = { value: o.rim ?? 0.8 }, uFlow = { value: o.flow ?? 0.012 };
   m.onBeforeCompile = (sh) => {
@@ -57,44 +57,21 @@ vec3 hsv2rgb(vec3 c) { vec3 p = abs(fract(c.xxx + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0
   return m;
 }
 
-/* ───────── Texturas compartidas (se crean una vez) ───────── */
-const texCache = new Map<string, THREE.CanvasTexture>();
-function canvasTex(key: string, draw: (g: CanvasRenderingContext2D, s: number) => void, size = 128): THREE.CanvasTexture {
-  let t = texCache.get(key); if (t) return t;
-  const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d')!, size);
-  t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.userData.shared = true; texCache.set(key, t); return t;
-}
-/** Punto de luz suave (halo). */
-export const softDot = () => canvasTex('dot', (g, s) => { const r = g.createRadialGradient(s / 2, s / 2, 1, s / 2, s / 2, s / 2); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.35, 'rgba(255,255,255,0.55)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, s, s); });
-/** Destello en forma de estrella de cuatro puntas. */
-export const starTex = () => canvasTex('star', (g, s) => {
-  const c = s / 2; const r = g.createRadialGradient(c, c, 0, c, c, c * 0.5); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, s, s);
-  g.fillStyle = 'rgba(255,255,255,0.95)'; g.beginPath(); g.moveTo(c, 2); g.quadraticCurveTo(c + 4, c - 4, s - 2, c); g.quadraticCurveTo(c + 4, c + 4, c, s - 2); g.quadraticCurveTo(c - 4, c + 4, 2, c); g.quadraticCurveTo(c - 4, c - 4, c, 2); g.fill();
-});
-/** Rombo (gema). */
-export const gemTex = () => canvasTex('gem', (g, s) => {
-  const c = s / 2; g.fillStyle = 'rgba(255,255,255,0.25)'; g.beginPath(); g.moveTo(c, 4); g.lineTo(s - 14, c); g.lineTo(c, s - 4); g.lineTo(14, c); g.closePath(); g.fill();
-  g.fillStyle = 'rgba(255,255,255,0.95)'; g.beginPath(); g.moveTo(c, 14); g.lineTo(s - 28, c); g.lineTo(c, s - 14); g.lineTo(28, c); g.closePath(); g.fill();
-  g.strokeStyle = 'rgba(255,255,255,1)'; g.lineWidth = 3; g.stroke();
-});
-/** Moneda dorada. */
-export const coinTex = () => canvasTex('coin', (g, s) => {
-  const c = s / 2; const r = g.createRadialGradient(c * 0.8, c * 0.8, 2, c, c, c - 3); r.addColorStop(0, '#fff6b8'); r.addColorStop(0.6, '#f2b705'); r.addColorStop(1, '#a8740a');
-  g.fillStyle = r; g.beginPath(); g.arc(c, c, c - 3, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#7a5200'; g.lineWidth = 4; g.stroke(); g.strokeStyle = 'rgba(122,82,0,0.7)'; g.lineWidth = 3; g.beginPath(); g.arc(c, c, c * 0.62, 0, Math.PI * 2); g.stroke();
-  g.fillStyle = '#7a5200'; g.font = `bold ${s * 0.46}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('$', c, c + 3);
-});
-/** Pluma de humo. */
-export const smokeTex = () => canvasTex('smoke', (g, s) => { const r = g.createRadialGradient(s / 2, s / 2, 2, s / 2, s / 2, s / 2); r.addColorStop(0, 'rgba(255,255,255,0.9)'); r.addColorStop(0.5, 'rgba(255,255,255,0.4)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, s, s); });
+import { canvasTex, softDot, starTex, gemTex, coinTex, smokeTex } from './fxTex';
+import { RECIPE_KINDS, atlasCells, recipeOf, type Recipe, type RecipeKind } from './trailRecipes';
+export { softDot, starTex, gemTex, coinTex, smokeTex };
 
 /* ───────── Estelas: campo de partículas (un solo dibujo para todas las fichas que usan la misma estela) ───────── */
 
-export type TrailShape = 'smoke' | 'sparks' | 'neon' | 'stars' | 'rainbow' | 'fire' | 'coins' | 'diamonds';
+export type ClassicTrail = 'smoke' | 'sparks' | 'neon' | 'stars' | 'rainbow' | 'fire' | 'coins' | 'diamonds';
+/** Las 8 estelas originales (programadas aquí) más las que se definen por receta en trailRecipes.ts. */
+export type TrailShape = ClassicTrail | RecipeKind;
 interface Spec {
-  tex: () => THREE.Texture; additive: boolean; coin?: boolean;
+  tex: () => THREE.Texture; additive: boolean; coin?: boolean; /** Lado de la cuadrícula de emoji (0 = textura simple). */ cells?: number;
   /** Distancia (unidades del tablero) entre partículas emitidas al avanzar. */
   step: number; burst: number;
 }
-const SPECS: Record<TrailShape, Spec> = {
+const SPECS: Record<ClassicTrail, Spec> = {
   smoke: { tex: smokeTex, additive: false, step: 11, burst: 5 },
   sparks: { tex: starTex, additive: true, step: 5, burst: 10 },
   neon: { tex: softDot, additive: true, step: 5.5, burst: 8 },
@@ -105,7 +82,10 @@ const SPECS: Record<TrailShape, Spec> = {
   diamonds: { tex: gemTex, additive: true, step: 8, burst: 8 },
 };
 /** Tipos de estela que sabe dibujar el motor (las pruebas comprueban que coinciden con el catálogo). */
-export const TRAIL_KINDS = Object.keys(SPECS) as TrailShape[];
+/** Las recetas se escriben en una escala cómoda; aquí se ajustan al tamaño real de las casillas y a la distancia de la cámara de la partida. */
+const RECIPE_SIZE = 1.55, RECIPE_STEP = 0.8;
+const specOf = (shape: TrailShape): Spec => { const c = SPECS[shape as ClassicTrail]; if (c) return c; const r = recipeOf(shape)!; return { tex: r.tex, additive: r.additive, step: r.step * RECIPE_STEP, burst: r.burst, cells: atlasCells(r) }; };
+export const TRAIL_KINDS = [...(Object.keys(SPECS) as ClassicTrail[]), ...RECIPE_KINDS] as TrailShape[];
 export const TRAIL_CAPACITY = 360;
 
 const VERT = /* glsl */`
@@ -120,14 +100,16 @@ void main() {
   gl_PointSize = aData.w > 0.5 ? aData.x * uScale / max(1.0, -mv.z) : 0.0;
 }`;
 const FRAG = /* glsl */`
-uniform sampler2D uMap; uniform float uCoin;
+uniform sampler2D uMap; uniform float uCoin; uniform float uCells;
 varying vec4 vCol; varying float vRot; varying float vFlip;
 void main() {
   vec2 p = gl_PointCoord - 0.5;
   if (uCoin > 0.5) p.x /= max(0.16, abs(cos(vFlip)));
   float c = cos(vRot), s = sin(vRot); p = mat2(c, -s, s, c) * p + 0.5;
   if (p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0) discard;
-  vec4 t = texture2D(uMap, p);
+  vec4 t;
+  if (uCells > 0.5) { float cell = floor(vFlip + 0.5); vec2 cr = vec2(mod(cell, uCells), floor(cell / uCells)); t = texture2D(uMap, vec2((cr.x + p.x) / uCells, 1.0 - (cr.y + p.y) / uCells)); } // cuadrícula de emoji: la celda va en vFlip
+  else t = texture2D(uMap, p);
   vec4 o = vec4(vCol.rgb * t.rgb, vCol.a * t.a);
   if (o.a < 0.01) discard;
   gl_FragColor = o;
@@ -143,19 +125,19 @@ export class ParticleField {
   private vel = new Float32Array(TRAIL_CAPACITY * 3);
   private life = new Float32Array(TRAIL_CAPACITY); private age = new Float32Array(TRAIL_CAPACITY);
   private s0 = new Float32Array(TRAIL_CAPACITY); private s1 = new Float32Array(TRAIL_CAPACITY); private spin = new Float32Array(TRAIL_CAPACITY);
-  private seed = new Float32Array(TRAIL_CAPACITY); private tint = new Float32Array(TRAIL_CAPACITY); private rot0 = new Float32Array(TRAIL_CAPACITY);
+  private seed = new Float32Array(TRAIL_CAPACITY); private tint = new Float32Array(TRAIL_CAPACITY); private rot0 = new Float32Array(TRAIL_CAPACITY); private cell = new Float32Array(TRAIL_CAPACITY);
   private next = 0; alive = 0; private hueCount = 0;
-  readonly spec: Spec;
+  readonly spec: Spec; private readonly rec: Recipe | undefined;
   private c = new THREE.Color();
   /** Contador de recorrido por ficha (para espaciar las partículas). */
   private acc = new Map<string, number>(); private dist = 0;
 
   constructor(readonly shape: TrailShape) {
-    this.spec = SPECS[shape];
+    this.spec = specOf(shape); this.rec = recipeOf(shape);
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aData', new THREE.BufferAttribute(this.data, 4).setUsage(THREE.DynamicDrawUsage));
     this.geo.setAttribute('aCol', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
-    this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { uMap: { value: this.spec.tex() }, uScale: { value: 300 }, uCoin: { value: this.spec.coin ? 1 : 0 } }, transparent: true, depthWrite: false, blending: this.spec.additive ? THREE.AdditiveBlending : THREE.NormalBlending });
+    this.mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { uMap: { value: this.spec.tex() }, uScale: { value: 300 }, uCoin: { value: this.spec.coin ? 1 : 0 }, uCells: { value: this.spec.cells ?? 0 } }, transparent: true, depthWrite: false, blending: this.spec.additive ? THREE.AdditiveBlending : THREE.NormalBlending });
     this.points = new THREE.Points(this.geo, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 6;
   }
   /** `heightPx`: alto del lienzo en píxeles reales; `fovDeg`: ángulo de visión vertical de la cámara. Así el tamaño de cada partícula se mide en unidades del tablero. */
@@ -177,6 +159,14 @@ export class ParticleField {
     const r = Math.random; const sp = burst ? 1.6 : 1; this.age[i] = 0; this.seed[i] = r() * 6.28; this.rot0[i] = r() * 6.28; this.spin[i] = (r() - 0.5) * 3;
     const jit = burst ? 14 : 5; this.pos[i * 3] = x + (r() - 0.5) * jit; this.pos[i * 3 + 1] = y + r() * 4; this.pos[i * 3 + 2] = z + (r() - 0.5) * jit;
     let vx = (r() - 0.5) * 6, vy = 6 + r() * 8, vz = (r() - 0.5) * 6, hue = 0;
+    const R = this.rec;
+    if (R) { // estela por receta
+      this.life[i] = R.life[0] + r() * R.life[1]; this.s0[i] = (R.s0[0] + r() * R.s0[1]) * RECIPE_SIZE; this.s1[i] = (R.s1[0] + r() * R.s1[1]) * RECIPE_SIZE;
+      const hv = R.vh * (burst ? (R.burstMul ?? 1.5) : 1); vx = (r() - 0.5) * 2 * hv; vz = (r() - 0.5) * 2 * hv; vy = (R.vy[0] + r() * R.vy[1]) * (burst ? 1.25 : 1);
+      this.spin[i] = (r() - 0.5) * 2 * R.spin; this.cell[i] = R.glyphs ? Math.floor(r() * R.glyphs.length) : 0;
+      this.tint[i] = R.hues ? R.hues[Math.floor(r() * R.hues.length)] : R.rainbow ? ((this.hueCount++) * 0.07 + hueT) % 1 : 0;
+      this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz; this.data[i * 4 + 3] = 1; return;
+    }
     switch (this.shape) {
       case 'smoke': this.life[i] = 0.9 + r() * 0.6; this.s0[i] = 9 + r() * 3; this.s1[i] = 26 + r() * 9; this.tint[i] = 0.5 + r() * 0.25; vy = 9 + r() * 7; break;
       case 'sparks': this.life[i] = 0.5 + r() * 0.5; this.s0[i] = 8 + r() * 3.5; this.s1[i] = 0.5; this.tint[i] = 0.1 + r() * 0.06; vx = (r() - 0.5) * 150 * sp; vz = (r() - 0.5) * 150 * sp; vy = 30 + r() * 110 * sp; break;
@@ -197,6 +187,17 @@ export class ParticleField {
       const L = this.life[i]; if (this.data[i * 4 + 3] < 0.5) continue;
       const a = (this.age[i] += dt); if (a >= L) { this.data[i * 4 + 3] = 0; this.col[i * 4 + 3] = 0; continue; }
       alive++; const k = a / L; const o = i * 3;
+      const R = this.rec;
+      if (R) { // estela por receta: movimiento, tamaño, color y desvanecido
+        this.vel[o + 1] -= R.grav * dt; const dh = Math.max(0, 1 - R.drag * dt); this.vel[o] *= dh; this.vel[o + 2] *= dh;
+        if (R.swirl) { const w = R.swirl * dt, cs = Math.cos(w), sn = Math.sin(w), vx0 = this.vel[o], vz0 = this.vel[o + 2]; this.vel[o] = vx0 * cs - vz0 * sn; this.vel[o + 2] = vx0 * sn + vz0 * cs; }
+        this.pos[o] += this.vel[o] * dt + (R.sway ? Math.sin(this.seed[i] + a * 3.2) * R.sway * dt : 0); this.pos[o + 1] = Math.max(floorY, this.pos[o + 1] + this.vel[o + 1] * dt); this.pos[o + 2] += this.vel[o + 2] * dt;
+        this.data[i * 4] = this.s0[i] + (this.s1[i] - this.s0[i]) * k; this.data[i * 4 + 1] = this.rot0[i] + this.spin[i] * a; this.data[i * 4 + 2] = R.glyphs ? this.cell[i] : this.seed[i] + a * 9;
+        const c = this.c; if (R.rgb) c.setRGB(R.rgb[0], R.rgb[1], R.rgb[2], THREE.SRGBColorSpace); else if (R.hues || R.rainbow) c.setHSL(this.tint[i], R.sat ?? 1, R.light ?? 0.6, THREE.SRGBColorSpace); else c.setRGB(1, 1, 1, THREE.SRGBColorSpace);
+        let al = R.fade === 'late' ? (k < 0.65 ? 1 : (1 - k) / 0.35) : R.fade === 'twinkle' ? (1 - k) * (0.55 + 0.45 * Math.sin(a * 22 + this.seed[i])) : R.fade === 'pulse' ? Math.sin(Math.PI * k) * (0.7 + 0.3 * Math.sin(a * 9 + this.seed[i])) : 1 - k * k;
+        al *= Math.min(1, a * 10); this.col[i * 4] = c.r; this.col[i * 4 + 1] = c.g; this.col[i * 4 + 2] = c.b; this.col[i * 4 + 3] = Math.max(0, al);
+        continue;
+      }
       switch (this.shape) {
         case 'sparks': this.vel[o + 1] -= 260 * dt; this.vel[o] *= 1 - dt * 2; this.vel[o + 2] *= 1 - dt * 2; break;
         case 'coins': this.vel[o + 1] -= 190 * dt; break;
@@ -224,6 +225,6 @@ export class ParticleField {
     (this.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true; (this.geo.attributes.aData as THREE.BufferAttribute).needsUpdate = true; (this.geo.attributes.aCol as THREE.BufferAttribute).needsUpdate = true;
     return alive > 0;
   }
-  clear() { this.data.fill(0); this.col.fill(0); this.age.fill(0); this.life.fill(0); this.alive = 0; this.acc.clear(); }
+  clear() { this.cell.fill(0); this.data.fill(0); this.col.fill(0); this.age.fill(0); this.life.fill(0); this.alive = 0; this.acc.clear(); }
   dispose() { this.geo.dispose(); this.mat.dispose(); }
 }

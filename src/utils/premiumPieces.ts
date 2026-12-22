@@ -1,8 +1,11 @@
 // Fichas premium 3D hechas por código (sin archivos .glb): cada una usa el material RGB de fx3d.ts (el color recorre el arcoíris o queda en un
 // matiz fijo), brilla en los bordes y tiene su propia animación. Se construyen al instante, así que no hay pantallas de carga ni descargas.
 import * as THREE from 'three';
-import type { PremiumPieceId } from '@engine/index.ts';
-import { RgbCtl, rgbMaterial, softDot, starTex, type HueMode, type RgbOpts } from './fx3d';
+import { pieceStyle, type PremiumPieceId } from '@engine/index.ts';
+import { RgbCtl, rgbMaterial, starTex, type HueMode } from './fx3d';
+import { RGB_NEW_A, RGB_NEW_B } from './pieceModelsRgb';
+import { NORMAL_A, NORMAL_B } from './pieceModelsNormal';
+import { TAU, V2, additive, basic, contactShadow, groundGlow, halo, mesh, pbr, sparkles, type Ctx } from './pieceKit';
 
 export interface PremiumPiece {
   root: THREE.Group; ctl: RgbCtl;
@@ -14,41 +17,7 @@ export interface PremiumPiece {
   dispose(): void;
 }
 
-const TAU = Math.PI * 2;
-interface Ctx { ctl: RgbCtl; M: (o?: RgbOpts) => THREE.MeshStandardMaterial; on: (f: (t: number, dt: number) => void) => void }
-const mesh = (g: THREE.BufferGeometry, m: THREE.Material) => new THREE.Mesh(g, m);
-const V2 = (pts: number[][]) => pts.map(([x, y]) => new THREE.Vector2(x, y));
-
-/** Resplandor suave que sigue el color de la ficha (siempre mira a la cámara). */
-function halo(c: Ctx, size: number, off = 0, opacity = 0.7): THREE.Sprite {
-  const m = c.ctl.bind(new THREE.SpriteMaterial({ map: softDot(), transparent: true, depthWrite: false, opacity: opacity * 0.62, toneMapped: false }), off, 0.5); // mezcla normal: se ve igual de bien sobre tableros claros y oscuros
-  const s = new THREE.Sprite(m); s.scale.set(size, size, 1); return s;
-}
-/** Mancha de luz sobre el tablero, debajo de la ficha. */
-function groundGlow(c: Ctx, r: number): THREE.Mesh {
-  const m = c.ctl.bind(new THREE.MeshBasicMaterial({ map: softDot(), transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -4 }), 0, 0.5);
-  const g = mesh(new THREE.CircleGeometry(r, 40), m); g.rotation.x = -Math.PI / 2; g.position.y = 0.7; g.renderOrder = 3; g.userData.ground = true; return g;
-}
-/** Destellos que titilan alrededor de la ficha. */
-function sparkles(c: Ctx, n: number, rad: number, h0: number, h1: number, size = 7): THREE.Points {
-  const geo = new THREE.BufferGeometry(); const pos = new Float32Array(n * 3), col = new Float32Array(n * 4);
-  const seed = Array.from({ length: n }, (_, i) => ({ a: (i / n) * TAU + Math.random(), r: rad * (0.6 + Math.random() * 0.5), y: h0 + (h1 - h0) * Math.random(), sp: 0.4 + Math.random() * 0.8, ph: Math.random() * TAU, off: Math.random() }));
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 4));
-  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: starTex(), size, vertexColors: true, transparent: true, depthWrite: false, sizeAttenuation: true, toneMapped: false }));
-  pts.frustumCulled = false; const tmp = new THREE.Color();
-  c.on((t) => {
-    for (let i = 0; i < n; i++) {
-      const s = seed[i]; const a = s.a + t * s.sp * 0.6; pos[i * 3] = Math.cos(a) * s.r; pos[i * 3 + 1] = s.y + Math.sin(t * s.sp * 1.7 + s.ph) * 4; pos[i * 3 + 2] = Math.sin(a) * s.r;
-      const tw = Math.pow(Math.max(0, Math.sin(t * 2.4 * s.sp + s.ph)), 2); tmp.setHSL(c.ctl.hue(s.off), 1, 0.6, THREE.SRGBColorSpace); col[i * 4] = tmp.r; col[i * 4 + 1] = tmp.g; col[i * 4 + 2] = tmp.b; col[i * 4 + 3] = tw;
-    }
-    (geo.attributes.position as THREE.BufferAttribute).needsUpdate = true; (geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
-  });
-  return pts;
-}
-const basic = (c: Ctx, off: number, light = 0.6, extra: THREE.MeshBasicMaterialParameters = {}) => c.ctl.bind(new THREE.MeshBasicMaterial({ toneMapped: false, ...extra }), off, light);
-const additive = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending } as const;
-
-const BUILD: Record<PremiumPieceId, (c: Ctx) => THREE.Object3D> = {
+const BASE_BUILD = {
   /** Dos aros de neón que giran como un giroscopio alrededor de un núcleo que late. */
   neon_ring(c) {
     const g = new THREE.Group();
@@ -253,7 +222,10 @@ const BUILD: Record<PremiumPieceId, (c: Ctx) => THREE.Object3D> = {
     c.on((t) => { globe.rotation.y = t * 0.7; ringHolder.rotation.z = 0.2 + Math.sin(t * 0.8) * 0.08; moon.position.set(Math.cos(t * 1.5) * 36, Math.sin(t * 1.5) * 10, Math.sin(t * 1.5) * 36); P.position.y = 36 + Math.sin(t * 1.7) * 2; });
     return g;
   },
-};
+} satisfies Record<string, (c: Ctx) => THREE.Object3D>;
+
+/** Todos los modelos: las 14 originales más las ampliaciones (RGB y normales). */
+const BUILD: Record<PremiumPieceId, (c: Ctx) => THREE.Object3D> = { ...BASE_BUILD, ...RGB_NEW_A, ...RGB_NEW_B, ...NORMAL_A, ...NORMAL_B };
 
 /** Fichas premium que sabe construir el motor (las pruebas comprueban que coinciden con el catálogo). */
 export const PREMIUM_BUILDERS = Object.keys(BUILD) as PremiumPieceId[];
@@ -261,8 +233,9 @@ export const PREMIUM_BUILDERS = Object.keys(BUILD) as PremiumPieceId[];
 export function buildPremiumPiece(id: PremiumPieceId, look: HueMode = 'cycle', animated = true, phase = Math.random() * 6): PremiumPiece {
   const root = new THREE.Group(); const ctl = new RgbCtl(); ctl.set(look); ctl.setAnimated(animated);
   const tickers: ((t: number, dt: number) => void)[] = [];
-  const c: Ctx = { ctl, M: (o) => rgbMaterial(ctl, o), on: (f) => void tickers.push(f) };
-  root.add(groundGlow(c, 34), BUILD[id](c)); root.userData.premium = id;
+  const c: Ctx = { ctl, M: (o) => rgbMaterial(ctl, o), P: (o) => pbr(o), on: (f) => void tickers.push(f) };
+  // las piezas RGB brillan sobre el suelo; las normales (materiales realistas) proyectan una sombra suave
+  root.add(pieceStyle(id) === 'rgb' ? groundGlow(c, 34) : contactShadow(30), BUILD[id](c)); root.userData.premium = id;
   // `phase`: desfase para que dos fichas iguales no vayan al unísono (fijo en las pruebas)
   let still = false; // con animaciones reducidas la pose no cambia: se calcula una vez
   const run = (t: number, dt: number) => {

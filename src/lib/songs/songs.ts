@@ -1,29 +1,15 @@
-// Las 14 canciones originales (compuestas aquí; no hay muestras ni material con derechos de autor). Cada una es un arreglo corto de ~8 s:
+// Las canciones originales (compuestas aquí; no hay muestras ni material con derechos de autor). Cada una es un arreglo corto de ~8 s:
 // batería + bajo + armonía + melodía propios de su género, programados por pasos de semicorchea y generados con instrumentos.ts.
 import { Biquad, clamp, newMix, reverb, echo, wow, SR, type Buf, type Mix } from './dsp';
 import * as I from './instruments';
+import { ch, grid, vel, MIN7, MAJ7, DOM7, MIN, MAJ, type Ctx, type Def } from './kit';
+import { MORE_SONGS } from './songs2';
 
 export const SONG_TARGET_SECONDS = 8;
 /** Volumen medio al que se normalizan todas las canciones (RMS), para que ninguna suene mucho más fuerte que otra. */
 export const TARGET_RMS = 0.2;
-export interface Ctx { m: Mix; bpm: number; spb: number; s16: number; bar: number; bars: number; swing: number; /** instante (s) de un paso */ t(bar: number, step: number): number }
-interface Def {
-  bpm: number; seed: number; swing?: number;
-  /** cantidad de reverberación (0–1) y tamaño de sala */ wet?: number; room?: number;
-  /** saturación del bus musical */ drive?: number; echo?: [number, number, number]; wow?: [number, number];
-  /** "sidechain": los instrumentos bajan de volumen con cada bombo (profundidad 0–1) */ duck?: number;
-  build(c: Ctx): void; end?(c: Ctx, t: number): void;
-}
-const MIN7 = [0, 3, 7, 10], MAJ7 = [0, 4, 7, 11], DOM7 = [0, 4, 7, 10], MIN = [0, 3, 7], MAJ = [0, 4, 7];
-const ch = (root: number, type: number[]) => type.map((n) => root + n);
-/** Recorre un patrón de 16 pasos por compás (`.` = silencio). Un arreglo de patrones se reparte por compás. */
-function grid(c: Ctx, pats: string | string[], f: (t: number, k: string, bar: number, step: number) => void) {
-  const list = Array.isArray(pats) ? pats : [pats];
-  for (let b = 0; b < c.bars; b++) { const p = list[b % list.length]; for (let s = 0; s < 16; s++) { const k = p[s]; if (k && k !== '.' && k !== ' ') f(c.t(b, s), k, b, s); } }
-}
-const vel = (k: string) => (k === 'X' ? 1 : k === 'x' ? 0.75 : k === 'g' ? 0.35 : 0.6);
-
-const SONGS: Record<string, Def> = {
+export type { Ctx };
+const BASE_SONGS: Record<string, Def> = {
   /* ───── RAP ───── */
   rs_boombap: {
     bpm: 90, seed: 11, swing: 0.2, wet: 0.35, room: 0.7, wow: [0.5, 0.35],
@@ -258,6 +244,8 @@ const SONGS: Record<string, Def> = {
 function stabEnd(c: Ctx, t: number) { [60, 64, 67, 72].forEach((n) => I.brass(c.m, t, 0.6, n, 0.7, { vib: 0 })); }
 function pr0() { return [50, 53, 57, 60, 64]; }
 
+/** Las 14 canciones de arriba más las del segundo paquete (songs2.ts). */
+const SONGS: Record<string, Def> = { ...BASE_SONGS, ...MORE_SONGS };
 export const SONG_IDS = Object.keys(SONGS);
 export const hasSong = (id: string) => id in SONGS;
 export const songBpm = (id: string) => SONGS[id]?.bpm ?? 0;

@@ -15,7 +15,7 @@ import { Results } from '../components/Results';
 import { anchorOf, CountUp, DiceResult, MoneyFloats, type Float } from '../components/Feedback';
 import { serverNow } from '../lib/clock';
 import { TurnTimer } from '../components/TurnTimer';
-import { ActivationFx, CardReveal, MyCards } from '../components/CardLayer';
+import { ActivationFx, CardNotice, CardReveal, MyCards } from '../components/CardLayer';
 import type { Room, RP } from '../lib/useRoom';
 import { Board } from '../components/Board';
 import { Board3DView } from '../components/Safe3D';
@@ -30,6 +30,7 @@ import { songById, trailById } from '@engine/index.ts';
 import { playSong, prepareSong, stopSong } from '../lib/songs/player';
 import { getSongMode, getSongVolume, shouldPlaySong } from '../lib/songPrefs';
 import type { TokenLook } from '../utils/scene3d';
+import { HOP_MS, ROLL_MS, landingMs, planDraw, revealBlocksActions, revealDue, revealMode } from '../lib/reveal';
 
 type Cam = 'cenital' | 'angular';
 const store = {
@@ -40,8 +41,7 @@ const store = {
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
 
 /** Efectos de cartas activos de un jugador (públicos). */
-/** Tiempos de animación (ms): lo que tardan dados + salida de la ficha, y cada salto. Los efectos de dinero y sonido se sincronizan con ellos. */
-const ROLL_MS = 1050, HOP = 125;
+const HOP = HOP_MS;
 function Badges({ p }: { p: GameState['players'][number] }) {
   const idle = (p.idle ?? 0) > 0 && !p.bankrupt && !p.bot;
   if (!(p.potLeft > 0 || p.rollMod || p.doubleRent || p.bot || p.replaced || p.frozen || p.audit || p.investLeft || p.mirror || p.loan || idle)) return null;
@@ -152,14 +152,29 @@ export function Game({ room, players, state, online, connected, reload }: { room
     if (busy) return false; setBusy(true); (document.activeElement as HTMLElement | null)?.blur?.();
     try { await sendAction(room.id, a); await reload(); return true; } catch (e) { toast(msg(e), 'err'); beep('error', sound); return false; } finally { setBusy(false); }
   };
-  const ok = (a: Action) => !busy && !!me && can(state, a, uid, cfg);
+  // Mientras una carta está por mostrarse (o tapa la pantalla) no se aceptan jugadas: nadie se adelanta a la carta ni la recibe encima de su tirada.
+  const ok = (a: Action) => !busy && !revealBlocksActions(!!pendingReveal, reveal?.mode ?? null) && !!me && can(state, a, uid, cfg);
 
   // Sonidos, revelación de cartas y animaciones: se derivan de CAMBIOS del estado oficial y se procesan una sola vez por `seq`
   // (las actualizaciones repetidas de Realtime/polling o una reconexión no repiten sonidos ni animaciones).
   const rollKey = `${state.turnCount}-${state.doubles}-${state.dice?.join(',') ?? ''}`;
   const seen = useRef<{ seq: number; fx: number; state: GameState }>({ seq: state.seq, fx: state.fx?.id ?? 0, state });
-  const [reveal, setReveal] = useState<Extract<Fx, { kind: 'draw' }> | null>(null);
-  const [pendingReveal, setPendingReveal] = useState<{ fx: Extract<Fx, { kind: 'draw' }>; key: string; at: number } | null>(null);
+  type DrawFx = Extract<Fx, { kind: 'draw' }>;
+  const [reveal, setReveal] = useState<{ fx: DrawFx; mode: 'full' | 'compact' } | null>(null);
+  const [pendingReveal, setPendingReveal] = useState<{ fx: DrawFx; key: string; live: boolean; dueAt: number } | null>(null);
+  const revealRef = useRef(reveal); revealRef.current = reveal;
+  // Dinero que aún se muestra con el valor anterior hasta que se revela la carta que lo cambió (los números del panel y los flotantes se mueven con la carta)
+  const [moneyHold, setMoneyHold] = useState<Record<string, number> | null>(null);
+  // En el primer dibujo del estado nuevo (antes de que el efecto lo registre) ya se retiene el dinero de una carta en vivo: así no hay ni un destello del valor nuevo.
+  const incomingHold = (() => {
+    const prev = seen.current; const f = state.fx;
+    if (state.seq <= prev.seq || f?.kind !== 'draw' || f.id <= prev.fx) return null;
+    if (!(f.player === state.players[state.turn]?.id && state.turnCount === prev.state.turnCount)) return null;
+    const hold: Record<string, number> = {};
+    for (const p1 of state.players) { const p0 = prev.state.players.find((x) => x.id === p1.id); if (p0 && p0.money !== p1.money) hold[p1.id] = p0.money; }
+    return hold;
+  })();
+  const shownMoney = (p: { id: string; money: number }) => (moneyHold ?? incomingHold)?.[p.id] ?? p.money;
   const [activation, setActivation] = useState<Extract<Fx, { kind: 'use' }> | null>(null);
   const [cardsOpen, setCardsOpen] = useState(false);
   const keyOf = (g: GameState) => `${g.turnCount}-${g.doubles}-${g.dice?.join(',') ?? ''}`;
@@ -181,22 +196,30 @@ export function Game({ room, players, state, online, connected, reload }: { room
       if (song && roller && shouldPlaySong(getSongMode(), sound, roller.id, uid)) void playSong(song, getSongVolume());
     }
     const later = (n: SfxName, ms = rolled ? ROLL_MS : 0, opt?: { i?: number }) => setTimeout(() => sfx(n, sound, opt), ms);
+    // ¿Salió una carta nueva? "En vivo" = la sacó el jugador en turno en ESTA jugada; si no, llegó tarde (actualización perdida o reconexión).
+    const dfx = state.fx?.kind === 'draw' && state.fx.id > lastFx ? state.fx : null;
+    const plan = dfx ? planDraw({ fxPlayer: dfx.player, mover: state.players[state.turn]?.id, turnsAgo: state.turnCount - prevS.turnCount, rolled, steps: state.move?.steps ?? 0, view3d }) : null;
+    const landMs = landingMs(rolled, state.move?.steps ?? 0, view3d);
     // ── dinero: números flotantes (todos los jugadores) + sonido según el monto (el mío). Una vez por `seq`: sin duplicados por Realtime/polling.
-    const newFloats: Float[] = []; const shk: Record<string, number> = {};
+    const newFloats: Float[] = []; const shk: Record<string, number> = {}; const heldSfx: (() => void)[] = []; // sonidos de dinero que esperan a que se revele la carta
     const assetsOf = (g: GameState, id: string) => Object.values(g.props).filter((o) => o.owner === id).reduce((n, o) => n + 1 + o.houses + (o.mortgaged ? 100 : 0), 0);
     for (const p1 of state.players) {
       const p0 = prevS.players.find((x) => x.id === p1.id); if (!p0 || p0.money === p1.money) continue;
       const d = p1.money - p0.money; const a = anchorOf(p1.id);
       newFloats.push({ key: `${state.seq}-${p1.id}`, pid: p1.id, delta: d, x: a.x, y: a.y }); if (d < 0) shk[p1.id] = state.seq;
-      if (p1.id === uid) { const bought = assetsOf(state, uid) !== assetsOf(prevS, uid); if (!(d < 0 && bought)) later(d > 0 ? 'cash' : 'loss', rolled ? ROLL_MS : 0, { i: Math.min(1, Math.max(0, (Math.log10(Math.max(10, Math.abs(d))) - 1.3) / 2.2)) }); }
+      if (p1.id === uid) { const bought = assetsOf(state, uid) !== assetsOf(prevS, uid); if (!(d < 0 && bought)) { const sn: SfxName = d > 0 ? 'cash' : 'loss'; const opt = { i: Math.min(1, Math.max(0, (Math.log10(Math.max(10, Math.abs(d))) - 1.3) / 2.2)) }; if (plan?.live) heldSfx.push(() => sfx(sn, sound, opt)); else later(sn, rolled ? ROLL_MS : 0, opt); } }
     }
     if (newFloats.length) {
       const show = () => { setFloats((f) => [...f, ...newFloats]); const keys = newFloats.map((f) => f.key); setTimeout(() => setFloats((f) => f.filter((x) => !keys.includes(x.key))), 1700); };
-      const landMs = rolled ? ROLL_MS + (view3d ? Math.min(1500, (state.move?.steps ?? 0) * HOP) : 0) : 0;
-      if (state.fx?.kind === 'draw' && state.fx.id > lastFx) { heldFx.current = show; setTimeout(() => { if (heldFx.current === show) { heldFx.current = null; show(); } }, landMs + 7000); } // el dinero de la carta se muestra cuando la carta se revela
-      else if (landMs) setTimeout(show, landMs); else show();
+      if (plan?.live) { // el dinero de la carta (flotantes y números del panel) se muestra cuando la carta se revela
+        const hold: Record<string, number> = {}; for (const p1 of state.players) { const p0 = prevS.players.find((x) => x.id === p1.id); if (p0 && p0.money !== p1.money) hold[p1.id] = p0.money; }
+        const release = () => { show(); setMoneyHold(null); heldSfx.forEach((f) => f()); };
+        heldFx.current = release; setMoneyHold(hold);
+        setTimeout(() => { if (heldFx.current === release) { heldFx.current = null; release(); } }, plan.waitMs + 3500); // por si la carta no llegara a mostrarse
+      } else if (landMs) setTimeout(show, landMs); else show();
     }
-    if (Object.keys(shk).length) { setShake((v) => ({ ...v, ...shk })); setTimeout(() => setShake((v) => { const n = { ...v }; for (const k of Object.keys(shk)) if (n[k] === shk[k]) delete n[k]; return n; }), 600); }
+    const doShake = () => { if (Object.keys(shk).length) { setShake((v) => ({ ...v, ...shk })); setTimeout(() => setShake((v) => { const n = { ...v }; for (const k of Object.keys(shk)) if (n[k] === shk[k]) delete n[k]; return n; }), 600); } };
+    if (plan?.live && newFloats.length) heldSfx.push(doShake); else doShake();
     // ── construcciones, compras, cárcel, bancarrota, dobles, salida, tratos, subasta, final
     for (const [k, o] of Object.entries(state.props)) {
       const o0 = prevS.props[+k];
@@ -224,10 +247,10 @@ export function Game({ room, players, state, online, connected, reload }: { room
         if (t.type !== 'chest' && t.type !== 'chance') setTimeout(() => tileSound(tileKindOf(t, colorIdx), mover.pos, lv, sound), delay);
       }
     }
-    if (prevS.turn !== state.turn && state.players[state.turn].id === uid && state.phase !== 'over') { toast('¡Es tu turno!', 'ok'); later('turn', 400); }
+    if (prevS.turn !== state.turn && state.players[state.turn].id === uid && state.phase !== 'over') { later('turn', 400); } // aviso solo con sonido: sin mensajes flotantes
     const fx = state.fx;
     if (fx && fx.id > lastFx) {
-      if (fx.kind === 'draw') { const pend = (f: typeof fx) => setPendingReveal({ fx: f, key: keyOf(state), at: Date.now() }); if (view3d || !rolled) pend(fx); else setTimeout(() => pend(fx), ROLL_MS); }
+      if (fx.kind === 'draw') { if (plan?.show) setPendingReveal({ fx, key: keyOf(state), live: plan.live, dueAt: Date.now() + plan.waitMs }); }
       else if (fx.kind === 'event') { setEventFx(EVENT_CONFIG[fx.event].name + ': ' + EVENT_CONFIG[fx.event].text); later('event', 200); setTimeout(() => setEventFx(null), 5000); }
       else { setActivation(fx); sfx(fx.special, sound); }
     }
@@ -242,19 +265,28 @@ export function Game({ room, players, state, online, connected, reload }: { room
     const t = setTimeout(() => setForced(rollKey), 4000); return () => clearTimeout(t);
   }, [view3d, state.phase, myTurn, buyReady, rollKey]);
 
-  // La carta se revela cuando la ficha DE ESA TIRADA ya aterrizó, o como máximo 3 s después de sacarla (plazo fijo: otros cambios no lo reinician).
-  // Si mientras tanto ya tiró otro jugador, se muestra enseguida para no confundirla con la tirada nueva.
+  // La carta se revela cuando la ficha DE ESA TIRADA ya aterrizó (3D) o a más tardar al vencer su plazo (fijo: otros cambios no lo reinician).
+  // Mientras está pendiente nadie puede jugar (ver `ok`), así que la carta siempre sale ANTES de la siguiente tirada. Si aun así ya empezó otra
+  // tirada (jugó un bot o un rival más rápido que esta pantalla), la carta no se pone encima: sale como aviso breve con el nombre de quien la sacó.
   useEffect(() => {
     if (!pendingReveal) return;
+    const p = pendingReveal;
     const show = () => {
-      const r = pendingReveal.fx; setReveal(r); setPendingReveal(null);
+      const r = p.fx;
+      const mode = revealMode({ live: p.live, sameRoll: rollKey === p.key, otherShowing: revealRef.current?.mode === 'full' });
+      setPendingReveal(null); setReveal({ fx: r, mode });
+      if (mode === 'compact') { sfx('reveal', sound); setTimeout(() => { const f = heldFx.current; heldFx.current = null; f?.(); }, 300); return; }
       if (r.deck === 'chance') sfx('shuffle', sound); else setTimeout(() => sfx('chest', sound), 350);
       setTimeout(() => { sfx('reveal', sound); if (r.special) setTimeout(() => sfx(r.special!, sound), 150); }, 850);
     };
-    if (!view3d || settledKey === pendingReveal.key || rollKey !== pendingReveal.key) { show(); return; }
-    const t = setTimeout(show, Math.max(0, pendingReveal.at + 3000 - Date.now())); return () => clearTimeout(t);
+    const args = { sameRoll: rollKey === p.key, live: p.live, view3d, settled: settledKey === p.key, dueAt: p.dueAt };
+    if (revealDue({ ...args, now: Date.now() })) { show(); return; }
+    const t = setTimeout(show, Math.max(0, p.dueAt - Date.now())); return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingReveal, settledKey, rollKey, view3d]);
+
+  // Si el turno pasó a este jugador mientras aún ve la carta de otro a pantalla completa, la carta pasa a aviso breve: nadie espera para tirar.
+  useEffect(() => { if (reveal?.mode === 'full' && myTurn && reveal.fx.player !== uid) setReveal({ fx: reveal.fx, mode: 'compact' }); }, [reveal, myTurn, uid]);
 
   // Vencimiento de temporizadores: lo decide el servidor; cualquier jugador conectado avisa cuando la cuenta llega a cero.
   const tickRef = useRef({ at: 0, busy: false });
@@ -293,7 +325,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
       <Dice dice={state.dice} rollKey={rollKey} />
       <div className="flex items-center gap-[1cqw]" style={{ fontSize: '1.9cqw' }}>
         <TokenIcon token={cp.token} color={cp.color} size="4cqw" fs="2.4cqw" />
-        <span className="font-bold">{myTurn ? 'Tu turno' : `Turno de ${cp.name}`}</span>
+        <span className="sr-only">{myTurn ? 'Tu turno' : `Turno de ${cp.name}`}</span>
       </div>
       <div className="muted max-w-[85%] text-center font-medium" style={{ fontSize: '1.6cqw' }}>{lastLog}</div>
     </>
@@ -303,7 +335,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
   const buyOpen0 = state.phase === 'buy' && myTurn && buyReady;
   const Btn = ({ a, label, cls = '' }: { a: Action; label: string; cls?: string }) => <button className={`btn ${cls}`} disabled={!ok(a)} onClick={() => run(a)}>{label}</button>;
   // Barra espaciadora = lanzar dados. Solo en tu turno, si el motor permite lanzar, sin repetir al mantenerla y sin ventanas ni formularios.
-  const modalOpen = tile !== null || buyOpen0 || !!state.auction || (!!state.trade && state.trade.to === uid) || tradeOpen || leave || cardsOpen || !!reveal || state.phase === 'over';
+  const modalOpen = tile !== null || buyOpen0 || !!state.auction || (!!state.trade && state.trade.to === uid) || tradeOpen || leave || cardsOpen || reveal?.mode === 'full' || state.phase === 'over';
   const spaceRef = useRef({ go: () => {} });
   spaceRef.current.go = () => { if (!modalOpen && !busy && ok({ type: 'roll' })) void run({ type: 'roll' }); };
   useEffect(() => {
@@ -430,7 +462,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                       <PlayerName name={p.name} staff={staff(p.id)} />{p.id === uid && <span className="muted font-medium">(tú)</span>}
                       <span title={online.has(p.id) ? 'Conectado' : 'Desconectado'} className="inline-block h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: online.has(p.id) ? 'var(--ok)' : '#9ca3af' }} />
                     </span>
-                    <span className="block text-xs font-bold">$<CountUp value={p.money} />{p.inJail ? ' · cárcel' : ''}<span className="muted ml-1 font-medium">· {pieceOf(p.id)}</span></span>
+                    <span className="block text-xs font-bold">$<CountUp value={shownMoney(p)} />{p.inJail ? ' · cárcel' : ''}<span className="muted ml-1 font-medium">· {pieceOf(p.id)}</span></span>
                     <Badges p={p} />
                   </span>
                 </button>
@@ -457,9 +489,10 @@ export function Game({ room, players, state, online, connected, reload }: { room
         <div className="hud-bar pointer-events-auto flex w-full max-w-3xl flex-wrap items-center gap-x-3 gap-y-2 p-2" aria-live="polite">
           <div className="flex min-w-0 flex-1 items-center gap-2" style={{ flexBasis: '11rem' }}>
             <TokenIcon token={cp.token} color={cp.color} size={30} />
+            <span className="sr-only">{state.phase === 'over' ? 'Partida terminada' : myTurn ? 'Tu turno' : `Turno de ${cp.name}`}</span>
           </div>
           {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} />}
-          {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={me.money} /></span>}
+          {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={shownMoney(me)} /></span>}
           <div className="hud-actions flex flex-wrap items-center justify-end gap-2">{actions}</div>
         </div>
       </div>
@@ -487,7 +520,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
             <div className="flex flex-wrap items-center gap-2">
               <span className="flex-1" />
               {state.timer && state.phase !== 'over' && <TurnTimer timer={state.timer} who={timerWho} mine={timerMine} sound={sound} compact />}
-              {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={me.money} /></span>}
+              {me && <span className={`money-pill ${me.id in shake ? 'shake' : ''}`}><Coins size={14} /><CountUp value={shownMoney(me)} /></span>}
             </div>
             {notices}
             {jailBox}
@@ -511,7 +544,7 @@ export function Game({ room, players, state, online, connected, reload }: { room
                     <Badges p={p} />
                     <div className="muted text-xs">{pieceOf(p.id)} · {Object.values(state.props).filter((o) => o.owner === p.id).length} propiedades{p.inJail ? ' · en la cárcel' : ''}{p.jailCards ? ` · ${p.jailCards} carta(s)` : ''}{p.bankrupt ? ' · eliminado' : ''}</div>
                   </div>
-                  <span className="font-bold">$<CountUp value={p.money} /></span>
+                  <span className="font-bold">$<CountUp value={shownMoney(p)} /></span>
                   {!p.bot && canMod(staff(p.id), p.id) && <ModMenu roomId={room.id} userId={p.id} name={p.name} />}
                 </li>
               ))}
@@ -581,7 +614,8 @@ export function Game({ room, players, state, online, connected, reload }: { room
       {eventFx && <div className="hud-bar pointer-events-none fixed inset-x-0 top-24 z-[45] mx-auto w-fit max-w-[90vw] px-4 py-2 text-center text-sm font-bold shadow-lg" role="status">{eventFx}</div>}
       <PlayersOverview open={playersOpen} onClose={() => setPlayersOpen(false)} state={state} cfg={cfg} uid={uid} onTile={setTile} />
       <MyCards open={cardsOpen} onClose={() => setCardsOpen(false)} state={state} cfg={cfg} uid={uid} busy={busy} onUse={run} />
-      <CardReveal fx={reveal} state={state} onClose={() => setReveal(null)} onRevealed={() => { const f = heldFx.current; heldFx.current = null; f?.(); }} />
+      <CardReveal fx={reveal?.mode === 'full' ? reveal.fx : null} seconds={reveal?.fx.player === uid ? 4 : 3} state={state} onClose={() => { const id = reveal?.fx.id; setReveal((c) => (c && c.fx.id === id ? null : c)); }} onRevealed={() => { const f = heldFx.current; heldFx.current = null; f?.(); }} />
+      <CardNotice fx={reveal?.mode === 'compact' ? reveal.fx : null} state={state} onClose={() => { const id = reveal?.fx.id; setReveal((c) => (c && c.fx.id === id ? null : c)); }} />
       <ActivationFx fx={activation} state={state} />
       <span className="sr-only">{players.length}</span>
     </div>

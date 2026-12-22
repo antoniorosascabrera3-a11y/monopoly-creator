@@ -3,6 +3,7 @@
 import { admin, Fail, must, rng, UUID } from './lib.ts';
 import { finalizeIfOver, progressOps } from './progress.ts';
 import { socialOps } from './social.ts';
+import { paymentOps, type AuthUser } from './payments.ts';
 import { moderationOps, assertNotBanned, cleanText } from './moderation.ts';
 import { applyAction, applyTimeout, classicConfig, createGame, modeConfig, sanitizeConfig, maxPlayersFor, FREE_PIECE_TOKENS, pieceOfToken, planClaim, freeToken, dedupePieces, TIMER_CONFIG, type Action } from '../_shared/engine/index.ts';
 import { holdersOf, usedTokens, usedColors, insertPlayer, updatePlayer, favoriteToken, rememberPiece, assertCanUsePiece, type BotRow, type RPRow } from './lobby.ts';
@@ -47,7 +48,7 @@ async function members(roomId: string) {
 const GUARDED = new Set(['create', 'join', 'setPlayer', 'start', 'action', 'addBot', 'rematch', 'queueJoin', 'chat', 'emote', 'invite', 'friendRequest', 'setName']);
 
 // deno-lint-ignore no-explicit-any
-async function handle(uid: string, b: any) {
+async function handle(uid: string, b: any, user?: AuthUser) {
   if (GUARDED.has(b.op)) await assertNotBanned(uid); // cuentas suspendidas: no pueden crear/entrar a salas, jugar ni chatear
   if (b.op === 'create' || b.op === 'join' || b.op === 'setPlayer') { await cleanText(b.name, 'nombre'); await cleanText(b.roomName, 'nombre de la sala'); }
   switch (b.op) {
@@ -184,7 +185,7 @@ async function handle(uid: string, b: any) {
     }
     case 'tick': return await tick(uid, b.roomId);
     default: {
-      const r = (await moderationOps(uid, b, { getRoom, members, play })) ?? (await progressOps(uid, b)) ?? (await socialOps(uid, b, { getRoom, members, code, TOKENS, COLORS }));
+      const r = (await moderationOps(uid, b, { getRoom, members, play })) ?? (await progressOps(uid, b)) ?? (await paymentOps(uid, b, user)) ?? (await socialOps(uid, b, { getRoom, members, code, TOKENS, COLORS }));
       if (r === undefined) throw new Fail('Operación desconocida');
       return r;
     }
@@ -253,7 +254,7 @@ Deno.serve(async (req) => {
     const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
     const { data, error } = await admin.auth.getUser(token);
     if (error || !data.user) return json({ error: 'Sesión no válida' }, 401);
-    return json(await handle(data.user.id, await req.json()));
+    return json(await handle(data.user.id, await req.json(), data.user));
   } catch (e) {
     return json({ error: (e as Error).message || 'Error' }, e instanceof Fail ? e.status : 400);
   }

@@ -36,7 +36,8 @@ export function CountUp({ value, ms = 800 }: { value: number; ms?: number }) {
   const [shown, setShown] = useState(value); const from = useRef(value); const raf = useRef(0);
   useEffect(() => {
     const a = from.current, b = value; if (a === b) return; const t0 = performance.now();
-    const step = (t: number) => { const k = Math.min(1, (t - t0) / ms); const e = 1 - Math.pow(1 - k, 3); const v = Math.round(a + (b - a) * e); setShown(v); from.current = v; if (k < 1) raf.current = requestAnimationFrame(step); };
+    // k nunca es negativo: el primer cuadro puede traer una hora anterior a t0 y el número bajaría un instante
+    const step = (t: number) => { const k = Math.max(0, Math.min(1, (t - t0) / ms)); const e = 1 - Math.pow(1 - k, 3); const v = Math.round(a + (b - a) * e); setShown(v); from.current = v; if (k < 1) raf.current = requestAnimationFrame(step); };
     raf.current = requestAnimationFrame(step); return () => cancelAnimationFrame(raf.current);
   }, [value, ms]);
   return <>{shown.toLocaleString('es')}</>;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Bot, X } from 'lucide-react';
-import { SHOP, maxPlayersFor } from '@engine/index.ts';
+import { maxPlayersFor } from '@engine/index.ts';
 import { useApp } from '../lib/ctx';
 import { api } from '../lib/api';
 import { useRoom, type Room as RoomT, type RP } from '../lib/useRoom';
@@ -43,7 +43,7 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
   const isHost = room.host === uid;
   const [saved, setSaved] = useState<SavedToken[]>([]);
   const [name, setName] = useState(me?.name ?? '');
-  const [emoji, setEmoji] = useState('');
+  const [emoji, setEmoji] = useState(''); const [custom, setCustom] = useState('#ff4d6d');
   useEffect(() => { loadTokens(uid).then(setSaved).catch(() => {}); }, [uid]);
   useEffect(() => { if (me && !name) setName(me.name); }, [me, name]);
 
@@ -61,7 +61,6 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
   const canMod = useCanModerate();
   const total = players.length + bots.length;
   const maxP = Math.min(room.max_players ?? 8, maxPlayersFor(room.config.board.length));
-  const ownedColors = SHOP.filter((i) => i.type === 'tokenColor' && (prof?.inventory ?? []).includes(i.id)).map((i) => i.value!).filter((c) => !PRESET_COLORS.includes(c));
   const botOp = async (body: Record<string, unknown>) => { try { await api({ roomId: room.id, ...body }); await reload(); } catch (e) { toast(msg(e), 'err'); } };
 
   return (
@@ -120,7 +119,8 @@ export function Lobby({ room, players, online, reload }: { room: Room_; players:
           </ul>
           <p className="muted mb-3 text-[11px]">Las piezas con “↔ nombre” se le asignaron solas a esa persona: si la eliges, recibe otra. Las que dicen solo un nombre ya las eligió él o ella. Tu última elección se guarda para la próxima sala.</p>
           <div className="mb-3 flex flex-wrap gap-1.5">
-            {[...PRESET_COLORS, ...ownedColors].map((c) => <button key={c} disabled={takenCol(c)} onClick={() => patch({ color: c })} aria-label={`Color ${c}`} className="h-7 w-7 rounded-full ring-1 ring-black/30 disabled:opacity-25" style={{ background: c, outline: me?.color === c ? '3px solid var(--gold)' : undefined, outlineOffset: 1 }} />)}
+            {PRESET_COLORS.map((c) => <button key={c} disabled={takenCol(c)} onClick={() => patch({ color: c })} aria-label={`Color ${c}`} className="h-7 w-7 rounded-full ring-1 ring-black/30 disabled:opacity-25" style={{ background: c, outline: me?.color === c ? '3px solid var(--gold)' : undefined, outlineOffset: 1 }} />)}
+            <label className="flex items-center gap-1 text-xs" title="Elige cualquier color"><input type="color" value={custom} onChange={(e) => setCustom(e.target.value)} aria-label="Color personalizado" className="h-7 w-9 cursor-pointer rounded border-0 bg-transparent p-0" /><button className="btn !px-2 !py-1 text-xs" disabled={takenCol(custom)} onClick={() => patch({ color: custom })}>Usar este color</button></label>
           </div>
           <details className="text-sm"><summary className="muted cursor-pointer">Usar emoji o imagen propia (en 3D se te asignará una pieza libre)</summary>
           {saved.length > 0 && <div className="mt-2 flex flex-wrap gap-1.5">{saved.map((sv, i) => <button key={i} disabled={takenTok(sv.token)} onClick={() => patch({ token: sv.token })} aria-label="Usar ficha guardada" className="rounded-full p-0.5 disabled:opacity-30"><TokenIcon token={sv.token} color={me?.color ?? '#475569'} size={30} /></button>)}</div>}

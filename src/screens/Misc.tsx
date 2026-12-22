@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { buildLabel } from '../lib/build';
 import { useApp } from '../lib/ctx';
 import { supabase } from '../lib/supabase';
 import { Page, Toggle } from '../components/ui';
@@ -84,6 +85,7 @@ export function Settings() {
             : <><p className="muted mb-3 text-sm">Sesión: {email}</p><button className="btn" onClick={async () => { await supabase.auth.signOut(); location.href = location.pathname; }}>Cerrar sesión</button></>}
           {guest && <div className="mt-3"><button className="btn" onClick={async () => { if (!confirm('¿Reiniciar tu identidad de invitado? Perderás su progreso.')) return; await supabase.auth.signOut(); toast('Sesión reiniciada', 'ok'); location.href = location.pathname; }}>Reiniciar identidad</button></div>}
         </div>
+        <p className="muted pb-2 text-center text-xs">Versión del sitio: {buildLabel()}</p>
       </div>
     </Page>
   );

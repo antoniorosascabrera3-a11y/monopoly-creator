@@ -57,7 +57,7 @@ describe('catálogo y resultados', () => {
   it('la tienda solo ofrece tipos con efecto real y sin ids repetidos', () => {
     // cada tipo de objeto se aplica de verdad en algún sitio del juego (si se agrega un tipo nuevo, hay que indicar dónde se usa)
     const effect: Record<string, string> = {
-      tokenColor: 'color de la ficha en la partida', winFx: 'efecto de victoria de la pantalla de resultados', frame: 'marco del avatar', avatar: 'avatar', title: 'título del perfil', emote: 'emote suelto del chat',
+      winFx: 'efecto de victoria de la pantalla de resultados', frame: 'marco del avatar', avatar: 'avatar', title: 'título del perfil', emote: 'emote suelto del chat',
       piece: 'ficha 3D RGB en el tablero', trail: 'estela de la ficha al moverse', rollSound: 'canción al tirar los dados', emotePack: 'paquete de 8 emotes animados del chat',
     };
     expect(SHOP.every((i) => i.type in effect)).toBe(true);

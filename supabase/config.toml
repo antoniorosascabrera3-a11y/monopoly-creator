@@ -2,3 +2,7 @@ project_id = "monopoly-creator"
 
 [functions.api]
 verify_jwt = false
+
+# Stripe llama a este aviso sin sesión de usuario: se protege con la firma del encabezado Stripe-Signature, no con JWT.
+[functions.stripe-webhook]
+verify_jwt = false

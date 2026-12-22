@@ -89,6 +89,15 @@ describe('fichas RGB y estelas (con lienzos falsos)', () => {
       }
     });
   }
+  it('las fichas normales no brillan ni cambian con el matiz: proyectan sombra de contacto y las RGB un resplandor de color', () => {
+    for (const p of PREMIUM_PIECES) {
+      const a = buildPremiumPiece(p.id, 'cycle', true, 0), b = buildPremiumPiece(p.id, 40, true, 0); a.update(2, 0.1); b.update(2, 0.1);
+      const ga = a.root.children[0] as THREE.Mesh, gb = b.root.children[0] as THREE.Mesh; expect(ga.userData.ground, p.id).toBe(true);
+      const ma = ga.material as THREE.MeshBasicMaterial, mb = gb.material as THREE.MeshBasicMaterial;
+      if (p.style === 'normal') { expect(ma.color.getHex(), p.id).toBe(0xffffff); expect(mb.color.getHex(), p.id).toBe(0xffffff); } else { expect(ma.color.getHex() === mb.color.getHex(), p.id).toBe(false); }
+      a.dispose(); b.dispose();
+    }
+  });
   for (const kind of TRAIL_KINDS) {
     it(`estela ${kind}: nunca supera su capacidad, sus partículas son finitas y se apaga sola`, () => {
       const f = new ParticleField(kind); const pos = f.points.geometry.getAttribute('position').array as Float32Array; let x = 0, peak = 0;

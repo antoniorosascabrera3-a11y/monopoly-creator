@@ -75,7 +75,8 @@ export function PiecePreview({ piece, hue, animate = true }: { piece: PremiumPie
 }
 
 /** Una ficha avanza por unas casillas dejando la estela elegida; se repite sin parar. */
-export function TrailPreview({ kind, animate = true }: { kind: TrailShape; animate?: boolean }) {
+export function TrailPreview({ kind, animate = true, piece, hue }: { kind: TrailShape; animate?: boolean; piece?: PremiumPieceId; hue?: HueMode }) {
+  const pieceId: PremiumPieceId = piece ?? 'neon_ring'; const look: HueMode = hue ?? 'cycle';
   const host = useRef<HTMLDivElement>(null); const [st, setSt] = useState<Stage | null>(null); const [fail, setFail] = useState(false);
   const sim = useRef<{ field: ParticleField; piece: PremiumPiece; x: number; phase: number } | null>(null);
   useEffect(() => { const el = host.current; if (!el) return; const s = makeStage(el); if (!s) { setFail(true); return; } setSt(s); return () => { s.dispose(); setSt(null); }; }, []);
@@ -98,7 +99,7 @@ export function TrailPreview({ kind, animate = true }: { kind: TrailShape; anima
     const tiles = new THREE.Group(); const tm = new THREE.MeshStandardMaterial({ color: 0xcfd8cf, roughness: 0.9 }); const tm2 = new THREE.MeshStandardMaterial({ color: 0x9fb3a6, roughness: 0.9 });
     for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.BoxGeometry(HOP * 0.94, 2, HOP * 1.15), i % 2 ? tm2 : tm); m.position.set(X0 + i * HOP, -1, 0); tiles.add(m); }
     st.scene.add(tiles);
-    const piece = buildPremiumPiece('neon_ring', 'cycle', animate, 0); st.scene.add(piece.root); piece.root.position.set(X0, 0, 0);
+    const piece = buildPremiumPiece(pieceId, look, animate, 0); st.scene.add(piece.root); piece.root.position.set(X0, 0, 0);
     const field = new ParticleField(kind); st.scene.add(field.points);
     st.cam.fov = 38; st.cam.position.set(15, 215, 480); st.cam.lookAt(0, 6, 0); st.cam.updateProjectionMatrix();
     sim.current = { field, piece, x: X0, phase: -1 };
@@ -107,7 +108,7 @@ export function TrailPreview({ kind, animate = true }: { kind: TrailShape; anima
       piece.root.position.set(s.x, 0, 0); piece.update(1.2, 0.016);
     }
     return () => { st.scene.remove(tiles, piece.root, field.points); disposeTree(tiles); piece.dispose(); field.dispose(); sim.current = null; };
-  }, [st, kind, animate]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [st, kind, animate, pieceId, look]); // eslint-disable-line react-hooks/exhaustive-deps
   const kick = useLoop(st, animate, step);
   useEffect(() => { kick(); }, [kind, animate, st]); // eslint-disable-line react-hooks/exhaustive-deps
   return <div ref={host} className="h-48 w-full rounded-xl" style={{ background: 'linear-gradient(180deg, #1c2733, #243b32)' }} aria-label="Vista previa de la estela">{fail && <p className="muted p-4 text-sm">La vista 3D no está disponible en este dispositivo.</p>}</div>;

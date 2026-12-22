@@ -20,6 +20,7 @@
  },
  "include": [
   "supabase/functions/api/*.ts",
+  "supabase/functions/stripe-webhook/*.ts",
   "tools/deno-shim.d.ts"
  ]
 }

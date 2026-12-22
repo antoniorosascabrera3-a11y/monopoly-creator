@@ -18,3 +18,6 @@ Primero completa `docs/SETUP_SUPABASE.md`. Luego, en cualquiera de estos servici
 2. En el celular (otra red, por ejemplo datos móviles) abre la URL → **Unirse a una sala** → pega el código.
 3. Cada uno elige ficha → el anfitrión pulsa **Iniciar partida**.
 4. Prueba: lanzar dados, comprar, que el otro vea el movimiento al instante, subasta, cortar el internet de un jugador y volver a entrar con el mismo código.
+
+## Pagos con dinero real (opcional)
+Las migraciones nuevas son `20261223000000_payments.sql` y `20261224000000_retire_old_items.sql`, y hay una función nueva: `npx supabase functions deploy stripe-webhook --no-verify-jwt` (además de volver a desplegar `api`). La configuración de Stripe, los secretos y las pruebas están en `docs/PAGOS.md`.

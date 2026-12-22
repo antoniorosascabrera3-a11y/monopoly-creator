@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { FREE_PIECES, PIECES, PREMIUM_PIECES, isPremiumPiece, ownsPiece, pieceAssignments, pieceItemId, pieceName, pieceOfToken, pieceToken } from '@engine/index.ts';
+import { existsSync } from 'node:fs';
+import { FREE_PIECES, PIECES, PREMIUM_PIECES, isPremiumPiece, ownsPiece, pieceAssignments, pieceItemId, pieceName, pieceOfToken, pieceStyle, pieceToken } from '@engine/index.ts';
+import { rgbThumb } from '../src/utils/vehicles3d';
 
 describe('fichas 3D', () => {
   it('hay 10 piezas gratuitas con id único y token válido', () => {
@@ -37,5 +39,22 @@ describe('fichas 3D', () => {
     const p = [{ id: 'x', token: '🚗' }, { id: 'y', token: '🐶' }];
     expect([...pieceAssignments(p)]).toEqual([...pieceAssignments(p)]);
     expect(pieceName('chuyin')).toBe('Chuyín'); expect(pieceName('cadena')).toBe('Cadena'); expect(pieceName('neon_ring')).toBe('Anillo neón');
+  });
+
+  it('hay entre 40 y 50 fichas en total, con estilo RGB o normal y nombres y descripciones propios', () => {
+    expect(PIECES.length).toBeGreaterThanOrEqual(40); expect(PIECES.length).toBeLessThanOrEqual(50);
+    const rgb = PREMIUM_PIECES.filter((p) => p.style === 'rgb'), normal = PREMIUM_PIECES.filter((p) => p.style === 'normal');
+    expect(rgb.length + normal.length).toBe(PREMIUM_PIECES.length); expect(rgb.length).toBeGreaterThanOrEqual(20); expect(normal.length).toBeGreaterThanOrEqual(10);
+    expect(new Set(PIECES.map((p) => p.name)).size).toBe(PIECES.length);
+    expect(new Set(PREMIUM_PIECES.map((p) => p.desc)).size).toBe(PREMIUM_PIECES.length);
+    for (const p of PREMIUM_PIECES) { expect(pieceStyle(p.id)).toBe(p.style); expect(p.name.length).toBeGreaterThan(2); }
+    for (const p of FREE_PIECES) expect(pieceStyle(p.id), 'las gratuitas (.glb) son normales').toBe('normal');
+    expect(pieceStyle('no_existe')).toBe('normal');
+  });
+  it('las miniaturas existen para todas las fichas y solo las RGB cambian de color solas', () => {
+    for (const p of PIECES) expect(existsSync(new URL(`../public/pieces/${p.id}.png`, import.meta.url)), `falta public/pieces/${p.id}.png`).toBe(true);
+    for (const p of PREMIUM_PIECES) { if (p.style === 'normal') expect(rgbThumb(p.id), p.id).toBe(false); }
+    for (const id of ['neon_ring', 'dna', 'atom', 'skull']) expect(rgbThumb(id), id).toBe(true);
+    expect(rgbThumb('crown')).toBe(false); expect(rgbThumb('taco')).toBe(false); expect(rgbThumb('payaso')).toBe(false);
   });
 });

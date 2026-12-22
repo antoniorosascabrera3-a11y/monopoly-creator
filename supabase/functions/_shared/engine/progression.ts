@@ -172,7 +172,7 @@ export function achievementsFor(p: MatchPlayer, win: boolean, streak: number, ow
 
 /* ───────── Tienda (solo cosméticos; moneda virtual del juego, sin dinero real) ───────── */
 /** Solo se listan cosméticos que tienen un efecto real en la app (los dados, estelas, fondos y diseños de carta se quitaron hasta implementarlos). */
-export type ItemType = 'tokenColor' | 'winFx' | 'frame' | 'avatar' | 'title' | 'emote' | 'piece' | 'trail' | 'rollSound' | 'emotePack';
+export type ItemType = 'winFx' | 'frame' | 'avatar' | 'title' | 'emote' | 'piece' | 'trail' | 'rollSound' | 'emotePack';
 /** Moneda con la que se paga un objeto: monedas 🪙 (básicos) o diamantes 💎 (premium). Ninguna se compra con dinero real. */
 export type Currency = 'coins' | 'diamonds';
 export interface ShopItem { id: string; type: ItemType; name: string; price: number; rarity: 'common' | 'rare' | 'epic' | 'legendary'; value?: string; free?: boolean; currency?: Currency }
@@ -187,17 +187,21 @@ const BASIC: ShopItem[] = [
   it('fr_violet', 'frame', 'Marco violeta', 'epic', '#a15cff'), it('fr_fire', 'frame', 'Marco de fuego', 'epic', '#ff7a1a'), it('fr_rainbow', 'frame', 'Marco arcoíris', 'legendary', 'rainbow'),
   it('ti_rookie', 'title', 'Novato', 'common', 'Novato', true), it('ti_boss', 'title', 'El jefe', 'rare', 'El jefe'), it('ti_shark', 'title', 'Tiburón', 'rare', 'Tiburón'),
   it('ti_baron', 'title', 'Barón del ladrillo', 'epic', 'Barón del ladrillo'), it('ti_lord', 'title', 'Señor de la ciudad', 'legendary', 'Señor de la ciudad'),
-  it('tc_red', 'tokenColor', 'Ficha roja', 'common', '#e63946', true), it('tc_blue', 'tokenColor', 'Ficha azul', 'common', '#1d7be0', true), it('tc_green', 'tokenColor', 'Ficha verde', 'common', '#2a9d4b', true),
-  it('tc_gold', 'tokenColor', 'Ficha dorada', 'epic', '#f2b705'), it('tc_chrome', 'tokenColor', 'Ficha cromada', 'epic', '#cfd6df'), it('tc_neon', 'tokenColor', 'Ficha neón', 'rare', '#39ff88'),
   it('wf_conf', 'winFx', 'Confeti', 'common', 'confetti', true), it('wf_fire', 'winFx', 'Fuegos artificiales', 'epic', 'fireworks'), it('wf_gold', 'winFx', 'Lluvia de oro', 'legendary', 'goldrain'),
   it('em_gg', 'emote', 'GG', 'common', 'GG', true), it('em_wow', 'emote', '¡Wow!', 'common', '😮', true), it('em_laugh', 'emote', 'Risa', 'common', '😂', true), it('em_cry', 'emote', 'Llanto', 'common', '😢', true),
-  it('em_fire', 'emote', 'Fuego', 'rare', '🔥'), it('em_money', 'emote', 'Dinero', 'rare', '🤑'), it('em_crown', 'emote', 'Corona', 'epic', '👑'),
+];
+/** Objetos retirados de la tienda porque ya no tienen vista previa propia o ya no hacen nada que no se pueda hacer gratis:
+ *  los colores de ficha (el color del jugador se elige gratis en la sala) y los emotes sueltos de pago (los paquetes de emoticones los reemplazan).
+ *  A quien los compró se le devolvió lo gastado (migración 20261224000000_retire_old_items.sql). Los ids no se reutilizan. */
+export const RETIRED_ITEMS: readonly { id: string; coins: number }[] = [
+  { id: 'tc_gold', coins: 500 }, { id: 'tc_chrome', coins: 500 }, { id: 'tc_neon', coins: 220 },
+  { id: 'em_fire', coins: 220 }, { id: 'em_money', coins: 220 }, { id: 'em_crown', coins: 500 },
 ];
 /** Catálogo completo: básicos (monedas) + premium (diamantes, en cosmetics.ts). */
 export const SHOP: ShopItem[] = [...BASIC, ...COSMETIC_ITEMS];
 export const shopItem = (id: string) => SHOP.find((x) => x.id === id);
 export const FREE_ITEMS = SHOP.filter((x) => x.free).map((x) => x.id);
-export const DEFAULT_EQUIP: Record<string, string> = { avatar: 'av_hat', frame: 'fr_none', title: 'ti_rookie', tokenColor: 'tc_red', winFx: 'wf_conf', emote: 'em_gg', trail: 'tr_none', rollSound: 'rs_none' };
+export const DEFAULT_EQUIP: Record<string, string> = { avatar: 'av_hat', frame: 'fr_none', title: 'ti_rookie', winFx: 'wf_conf', emote: 'em_gg', trail: 'tr_none', rollSound: 'rs_none' };
 
 /* ───────── Diamantes 💎 ───────── */
 /** Cuánto se gana jugando. PROPUESTA de balance (con ~4 partidas al día y 2 victorias salen ≈25 💎/día: un objeto común en ~4 días, uno raro en ~10,

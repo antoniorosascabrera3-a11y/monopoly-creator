@@ -11,3 +11,4 @@ export * from './progression.ts';
 export * from './themes.ts';
 export * from './lobby.ts';
 export * from './cosmetics.ts';
+export * from './payments.ts';

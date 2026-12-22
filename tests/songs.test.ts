@@ -35,7 +35,7 @@ describe('canciones: el audio generado', () => {
   it('es determinista: la misma canción suena igual en todos los dispositivos', () => {
     for (const id of ['rs_trap', 'rs_corrido', 'rs_lofi']) { const a = get(id), b = renderSong(id)!; expect(b.length).toBe(a.length); let diff = 0; for (let i = 0; i < a.length; i++) diff = Math.max(diff, Math.abs(a[i] - b[i])); expect(diff, id).toBe(0); }
   });
-  it('las 14 canciones son distintas entre sí (ninguna es copia de otra)', () => {
+  it('todas las canciones son distintas entre sí (ninguna es copia de otra)', () => {
     // huella: energía en 6 bandas (por diferencias sucesivas suavizadas) y ritmo; dos canciones iguales darían huellas casi idénticas
     const bands = [[0, 0.01], [0.01, 0.03], [0.03, 0.08], [0.08, 0.2], [0.2, 0.45], [0.45, 1]] as const;
     const print = (b: Float32Array) => {

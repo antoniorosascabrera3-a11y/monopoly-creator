@@ -72,3 +72,16 @@ Migración `20261217000000_admin_roles.sql`: `display_role`/`name_color` protegi
 - **Despliegue:** migraciones `20261221000000_room_piece_flag.sql` y `20261222000000_diamonds.sql` (en ese orden); redesplegar la Edge Function `api` (`npx supabase functions deploy api --no-verify-jwt`); `npm install` (nueva devDependency `@electric-sql/pglite` para las pruebas SQL).
 - **Sin verificar:** Supabase real (el sandbox no llega a él) y dos dispositivos reales; **el audio no se pudo escuchar** (solo se midió: duración, volumen, silencios, tempo coincide con el BPM anunciado, huellas espectrales distintas); rendimiento en celulares (solo render por software); el balance de ganancias de 💎 es una propuesta.
 - **Fuera de alcance a propósito:** compras con dinero real (se pedirán más adelante).
+
+## Ajustes de la partida · 2026-12-16 (tarde)
+- Carta de Suerte sincronizada (no aparece encima de la tirada de otro, nadie se adelanta a ella), dinero retenido hasta revelarla, sin textos flotantes de turno/instrucciones, y «Versión del sitio» en Ajustes. Detalle en ROADMAP.md. No requiere migraciones ni redesplegar la Edge Function.
+
+## Pagos de diamantes, tienda única y limpieza · 2026-12-22
+**Hecho y probado aquí (automático):** firma del webhook (válida, alterada, vieja, rotación de secretos), cuerpo de la sesión de pago, traducción de eventos de Stripe, y las funciones SQL de pagos con una base Postgres real en memoria (acreditar una sola vez aunque lleguen avisos simultáneos, importe distinto, reembolsos totales y parciales, saldo ya gastado, disputas y disputa ganada, permisos: ni `anon` ni `authenticated` pueden ejecutarlas ni leer las tablas). 301 pruebas en total.
+**Hecho y visto en pantalla (servidor simulado):** menú único de la tienda, compra de 💎 en los 3 estados (pagos sin configurar / modo de prueba / cuenta invitada) y regreso de Stripe.
+**NO verificado:** un cobro real o de prueba contra Stripe, el webhook real recibiendo un evento de Stripe, ni nada contra el Supabase real. Antes de abrirlo al público: seguir `docs/PAGOS.md` y hacer una compra con `sk_test_` y otra pequeña real (reembolsándola para comprobar que los diamantes se quitan).
+**Límites:** sin Stripe configurado no se puede comprar (los botones lo dicen); un contracargo no retira objetos ya comprados (solo diamantes que sigan en el saldo; el faltante queda en `payments.shortfall`); impuestos, términos y política de reembolsos los debe definir el dueño con un profesional.
+
+## Contenido cosmético masivo · 2026-12-22
+**Hecho y visto aquí:** 36 estelas, 30 sonidos, 25 efectos de victoria y 48 fichas (10 gratis + 26 RGB + 12 normales; ver `PREMIUM_PIECES`), cada ficha revisada en hoja de contacto y en el tablero real (anillo del jugador, entorno del tablero) y en la tienda (filtro RGB/Normal, selector de color solo en las RGB). 384 pruebas, `tsc`, `typecheck:edge` y `npm run build` sin errores.
+**NO verificado:** el audio (nadie lo escuchó), rendimiento en móviles, emoji de Windows en estelas con emoji, ni nada contra el Supabase real. No requiere migraciones: los objetos nuevos de la tienda salen del catálogo; hay que **redesplegar la Edge Function `api`** porque el catálogo (precios/rareza) se valida en el servidor.

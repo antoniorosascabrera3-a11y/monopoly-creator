@@ -84,9 +84,11 @@ export function CardReveal({ fx, state, onClose, onRevealed, seconds = 4 }: { fx
     window.addEventListener('keydown', k); return () => { [t1, t2, t3, t4].forEach(clearTimeout); window.removeEventListener('keydown', k); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fx?.id]);
+  const { uid } = useApp();
   const who = state.players.find((p) => p.id === fx?.player);
   const deck = fx?.deck ?? 'chest';
   const sp = fx?.special; const info = sp ? SPECIALS[sp] : null;
+  const mine = fx?.player === uid;
   return (
     <AnimatePresence>
       {fx && (
@@ -107,10 +109,35 @@ export function CardReveal({ fx, state, onClose, onRevealed, seconds = 4 }: { fx
                 )}
               </AnimatePresence>
             </div>
-            {stage >= 2 && <motion.div className="max-w-sm text-center text-sm font-semibold text-white" initial={{ opacity: 0 }} animate={{ opacity: leaving ? 0 : 1 }} transition={{ delay: 0.4 }}>{info ? `${info.short}. Queda guardada en “Mis cartas”.` : 'El efecto se aplica de inmediato.'}</motion.div>}
+            {stage >= 2 && <motion.div className="max-w-sm text-center text-sm font-semibold text-white" initial={{ opacity: 0 }} animate={{ opacity: leaving ? 0 : 1 }} transition={{ delay: 0.4 }}>{info ? (mine ? `${info.short}. Queda guardada en “Mis cartas”.` : `${info.short}. La guarda ${who?.name ?? 'otro jugador'}.`) : (mine ? 'El efecto se aplica de inmediato.' : `La carta es de ${who?.name ?? 'otro jugador'}: el efecto ya se aplicó.`)}</motion.div>}
             <button className="btn btn-gold" style={{ visibility: stage >= 2 ? 'visible' : 'hidden' }} onClick={() => { setLeaving(true); setTimeout(onClose, 600); }}>Continuar</button>
           </div>
         </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * Aviso breve de una carta (no tapa la pantalla ni pide nada): se usa cuando la carta llegó tarde o ya empezó otra tirada,
+ * para no ponerla encima de la jugada de otro. Siempre dice quién la sacó. Se cierra solo.
+ */
+export function CardNotice({ fx, state, onClose, ms = 4500 }: { fx: Extract<Fx, { kind: 'draw' }> | null; state: GameState; onClose: () => void; ms?: number }) {
+  useEffect(() => { if (!fx) return; const t = setTimeout(onClose, ms); return () => clearTimeout(t); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fx?.id]);
+  const who = fx ? state.players.find((p) => p.id === fx.player)?.name ?? 'Un jugador' : '';
+  const th = fx ? DECK_THEME[fx.deck] : null; const info = fx?.special ? SPECIALS[fx.special] : null;
+  return (
+    <AnimatePresence>
+      {fx && th && (
+        <motion.button key={fx.id} type="button" onClick={onClose} aria-live="polite" className="fixed left-1/2 top-24 z-[66] w-[min(92vw,360px)] -translate-x-1/2 cursor-pointer rounded-2xl p-1 text-left"
+          style={{ background: `linear-gradient(160deg, ${th.a}, ${th.b})`, color: th.ink, boxShadow: `0 0 0 2px #0007, 0 0 0 4px ${th.glow}99, 0 10px 30px #0006` }}
+          initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -20, opacity: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 24 }}>
+          <div className="rounded-xl border border-dashed px-3 py-2" style={{ borderColor: `${th.ink}88` }}>
+            <div className="text-[11px] font-extrabold uppercase tracking-widest">{who} sacó una carta · {th.label}</div>
+            <div className="display mt-0.5 text-base leading-snug">{info ? info.name : fx.text}</div>
+          </div>
+        </motion.button>
       )}
     </AnimatePresence>
   );

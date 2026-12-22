@@ -35,9 +35,9 @@ describe('catálogo de la tienda', () => {
   it('lo equipado por defecto existe y es gratis', () => {
     for (const [type, id] of Object.entries(DEFAULT_EQUIP)) { const it = shopItem(id); expect(it, `${type}:${id}`).toBeTruthy(); expect(it!.free, id).toBe(true); expect(it!.type).toBe(type); }
   });
-  it('hay variedad real: al menos 12 fichas, 8 estelas, 12 efectos, 12 canciones y 4 paquetes de 8 emotes', () => {
-    expect(PREMIUM_PIECES.length).toBeGreaterThanOrEqual(12); expect(TRAILS.length).toBeGreaterThanOrEqual(8); expect(WIN_FX.length).toBeGreaterThanOrEqual(12);
-    expect(ROLL_SONGS.length).toBeGreaterThanOrEqual(12); expect(EMOTE_PACKS).toHaveLength(4); for (const p of EMOTE_PACKS) expect(p.emotes).toHaveLength(8);
+  it('hay variedad real: al menos 12 fichas, 36 estelas, 25 efectos, 30 canciones y 4 paquetes de 8 emotes (los emotes no crecieron)', () => {
+    expect(PREMIUM_PIECES.length).toBeGreaterThanOrEqual(12); expect(TRAILS.length).toBeGreaterThanOrEqual(36); expect(WIN_FX.length).toBeGreaterThanOrEqual(25);
+    expect(ROLL_SONGS.length).toBeGreaterThanOrEqual(30); expect(EMOTE_PACKS).toHaveLength(4); for (const p of EMOTE_PACKS) expect(p.emotes).toHaveLength(8);
     const genres = new Set<string>(ROLL_SONGS.map((s) => s.genre)); for (const g of ['Phonk', 'Corrido', 'Rap']) expect(genres.has(g), g).toBe(true);
     expect(ROLL_SONGS.filter((s) => s.genre === 'Phonk').length).toBeGreaterThanOrEqual(2); expect(ROLL_SONGS.filter((s) => s.genre === 'Corrido').length).toBeGreaterThanOrEqual(3); expect(ROLL_SONGS.filter((s) => s.genre === 'Rap').length).toBeGreaterThanOrEqual(3);
     expect(SONG_SECONDS).toBeGreaterThanOrEqual(6);
