@@ -9,7 +9,7 @@ import { useApp } from '../../lib/ctx';
 import { getLang, langInfo, t } from '../../lib/i18n';
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : t('Error'));
-interface PackInfo { enabled: boolean; mode: 'test' | 'live' | null; registered: boolean; packs: readonly DiamondPack[]; currencies: readonly PayCurrency[] }
+interface PackInfo { restricted?: boolean; enabled: boolean; mode: 'test' | 'live' | null; registered: boolean; packs: readonly DiamondPack[]; currencies: readonly PayCurrency[] }
 interface LedgerRow { delta: number; reason: string; ref: string; balance_after: number | null; created_at: string }
 
 const REASON = (): Record<string, string> => ({
@@ -35,6 +35,7 @@ export function PaymentReturn({ result, sessionId, onDone }: { result: 'ok' | 'c
         try {
           const r = await api<{ status: string; diamonds: number; balance: number }>({ op: 'checkPayment', sessionId });
           if (off) return;
+          if (r.status === 'test_blocked') { setState({ kind: 'cancel', text: t('Prueba sin cargo. Solo la cuenta autorizada puede recibir diamantes de prueba.') }); return; }
           if (r.status === 'paid') { await refreshMe(); setState({ kind: 'paid', text: t('¡Listo! Se acreditaron {n} 💎 a tu cuenta. Ahora tienes {b} 💎.', { n: r.diamonds, b: r.balance }) }); return; }
           if (r.status === 'failed' || r.status === 'expired') { setState({ kind: 'bad', text: t('El pago no se completó y no se cobró. Puedes intentarlo de nuevo.') }); return; }
           if (r.status === 'review') { setState({ kind: 'bad', text: t('Recibimos tu pago pero hay que revisarlo a mano antes de acreditarlo. Escríbele al soporte del juego con tu historial de compras.') }); return; }
@@ -57,7 +58,7 @@ export function PaymentReturn({ result, sessionId, onDone }: { result: 'ok' | 'c
 
 /** Pantalla "Comprar 💎": paquetes, moneda, confirmación de edad, historial de pagos y de diamantes. */
 export function DiamondShop() {
-  const { go, toast, guest } = useApp();
+  const { go, toast, guest, refreshMe } = useApp();
   const [info, setInfo] = useState<PackInfo | null>(null); const [err, setErr] = useState('');
   const [cur, setCur] = useState<PayCurrency>(() => { try { const v = localStorage.getItem('mc.cur'); if (isPayCurrency(v)) return v; } catch { /* sin almacenamiento */ } return suggestCurrency(langInfo().locale === 'es-MX' ? (navigator.language || 'es-MX') : langInfo().locale); });
   const [terms, setTerms] = useState(false); const [busy, setBusy] = useState<string | null>(null);
@@ -78,7 +79,7 @@ export function DiamondShop() {
       toast(t('Abriendo la página de pago segura de Stripe…'), 'ok'); window.location.assign(r.url);
     } catch (e) { toast(msg(e), 'err'); setBusy(null); }
   };
-  const verify = async (row: PaymentRow) => { try { const r = await api<{ status: string }>({ op: 'checkPayment', sessionId: row.provider_ref }); toast(r.status === 'paid' ? t('Pago confirmado') : t('Todavía pendiente'), r.status === 'paid' ? 'ok' : 'err'); load(); } catch (e) { toast(msg(e), 'err'); } };
+  const verify = async (row: PaymentRow) => { try { const r = await api<{ status: string }>({ op: 'checkPayment', sessionId: row.provider_ref }); if (r.status === 'paid') await refreshMe(); toast(r.status === 'test_blocked' ? t('Prueba sin cargo ni acreditación.') : r.status === 'paid' ? t('Pago confirmado') : t('Todavía pendiente'), r.status === 'paid' ? 'ok' : 'err'); load(); } catch (e) { toast(msg(e), 'err'); } };
   const why = useMemo(() => !info ? '' : !info.enabled ? t('Las compras con dinero todavía no están activadas en este servidor.') : !info.registered ? t('Crea tu cuenta con correo y contraseña para poder comprar.') : !terms ? t('Marca la confirmación de abajo para continuar.') : '', [info, terms]);
   const C = DIAMOND_CONFIG; const lang = getLang();
 
@@ -86,7 +87,8 @@ export function DiamondShop() {
   return (
     <div className="space-y-3">
       {info.mode === 'test' && info.enabled && <div className="panel p-2.5 text-sm" style={{ borderColor: 'var(--gold)' }}>🧪 <b>{t('Modo de prueba')}</b>: {t('los cobros son de mentira y no se cobra dinero real. Con la tarjeta 4242 4242 4242 4242 (cualquier fecha futura y CVC) puedes ver cómo funciona.')}</div>}
-      {!info.enabled && <div className="panel p-2.5 text-sm" style={{ borderColor: 'var(--gold)' }}><b>{t('Compra de diamantes no disponible todavía')}</b>. {t('Estos son los paquetes y precios previstos. Por ahora no se puede comprar nada y no se cobra nada; los botones se activarán cuando el juego tenga activados los pagos.')}{err && <span className="muted block text-xs">{err}</span>}</div>}
+      {info.restricted && <div className="panel p-2.5 text-sm">{t('Las compras de prueba están reservadas al administrador. Puedes seguir ganando diamantes jugando.')}</div>}
+      {!info.restricted && !info.enabled && <div className="panel p-2.5 text-sm" style={{ borderColor: 'var(--gold)' }}><b>{t('Compra de diamantes no disponible todavía')}</b>. {t('Estos son los paquetes y precios previstos. Por ahora no se puede comprar nada y no se cobra nada; los botones se activarán cuando el juego tenga activados los pagos.')}{err && <span className="muted block text-xs">{err}</span>}</div>}
       {info.enabled && !info.registered && <div className="panel flex flex-wrap items-center gap-2 p-2.5 text-sm" style={{ borderColor: 'var(--gold)' }}><span className="min-w-0 flex-1">{t('Para comprar necesitas una cuenta con correo y contraseña: así no pierdes tus diamantes si se borran los datos del navegador.')}</span><button className="btn btn-gold !py-1 text-sm" onClick={() => go({ name: 'auth', mode: 'register' })}>{t('Crear mi cuenta')}</button></div>}
 
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -124,7 +126,7 @@ export function DiamondShop() {
           <li key={r.id} className="flex items-center gap-2 py-1.5">
             <span className="min-w-0 flex-1"><span className="block truncate">{pk ? t(pk.name) : r.pack_id} · {r.diamonds} 💎</span><span className="muted block text-[11px]">{new Date(r.created_at).toLocaleString(langInfo().locale)} · {formatMoney(r.amount, r.currency, langInfo().locale)}</span></span>
             {r.status === 'pending' && <button className="btn !px-2 !py-0.5 text-xs" onClick={() => verify(r)}>{t('Verificar')}</button>}
-            <b className="text-xs" style={{ color: st.color }}>{st.text}</b>
+            <b className="text-xs" style={{ color: st.color }}>{r.provider_ref.startsWith('cs_test_') ? t('Prueba') + ' · ' : ''}{st.text}</b>
           </li>); })}</ul>}
       </section>
 

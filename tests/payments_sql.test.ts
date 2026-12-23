@@ -9,7 +9,7 @@ afterAll(async () => { await db?.close(); });
 let n = 0;
 /** Crea un pago pendiente como lo haría el servidor al abrir la sesión de Checkout. */
 async function pending(user: string, diamonds = 800, amount = 12900, currency = 'mxn') {
-  const ref = `cs_test_${(++n).toString().padStart(12, '0')}`;
+  const ref = `cs_live_${(++n).toString().padStart(12, '0')}`;
   await db.query('insert into public.payments(user_id, provider_ref, pack_id, diamonds, amount, currency) values ($1, $2, $3, $4, $5, $6)', [user, ref, 'dp_700', diamonds, amount, currency]);
   return ref;
 }
@@ -132,5 +132,26 @@ describe('pagos: seguridad de la base de datos', () => {
   it('la migración de pagos se puede volver a ejecutar sin errores', async () => {
     const { readFileSync } = await import('node:fs'); const { resolve } = await import('node:path');
     await db.exec(readFileSync(resolve(__dirname, '../supabase/migrations/20261223000000_payments.sql'), 'utf8'));
+    await db.exec(readFileSync(resolve(__dirname, '../supabase/migrations/20261225000000_stripe_test_admin.sql'), 'utf8'));
   });
+});
+
+it('las pruebas solo acreditan al administrador autorizado y una sola vez', async () => {
+  const u = await newUser(db), v = await newUser(db);
+  await db.query('insert into private.stripe_test_admin(user_id) values ($1)', [u]);
+  const make = async (id: string) => {
+    const ref = await pending(id);
+    await db.query('update payments set provider_ref=$1 where provider_ref=$2', [ref.replace('cs_live_', 'cs_test_'),ref]);
+    return ref.replace('cs_live_', 'cs_test_');
+  };
+  const a = await make(u), b = await make(v);
+  expect(await apply(a)).toBe('test_no_credit');
+  await db.query("update profiles set display_role='admin' where id in ($1,$2)", [u,v]);
+  expect(await apply(b)).toBe('test_no_credit');
+  expect(await diamonds(v)).toBe(0);
+  expect(await apply(a)).toBe('credited');
+  expect(await apply(a)).toBe('already');
+  expect(await diamonds(u)).toBe(800);
+  expect(await reverse('pi_'+a,12900,12900)).toBe(800);
+  expect(await diamonds(u)).toBe(0);
 });

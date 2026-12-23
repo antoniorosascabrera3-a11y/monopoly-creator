@@ -47,6 +47,11 @@ export async function applyStripePlan(plan: StripePlan): Promise<string> {
   }
 }
 
+async function testAllowed(uid: string) {
+  const { data, error } = await admin.rpc('stripe_test_allowed', { p_uid: uid });
+  return !error && data === true;
+}
+
 export interface AuthUser { is_anonymous?: boolean; email?: string | null }
 
 // deno-lint-ignore no-explicit-any
@@ -54,11 +59,13 @@ export async function paymentOps(uid: string, b: any, user?: AuthUser): Promise<
   switch (b.op) {
     case 'listPacks': {
       const c = stripeConfig();
-      return { enabled: c.enabled, mode: !c.enabled ? null : c.live ? 'live' : 'test', registered: !!user && !user.is_anonymous && !!user.email, packs: DIAMOND_PACKS, currencies: PAY_CURRENCIES };
+      const restricted = c.enabled && !c.live && !(await testAllowed(uid));
+      return { restricted, enabled: c.enabled && !restricted, mode: !c.enabled ? null : c.live ? 'live' : 'test', registered: !!user && !user.is_anonymous && !!user.email, packs: DIAMOND_PACKS, currencies: PAY_CURRENCIES };
     }
     case 'createCheckout': {
       const cfg = stripeConfig();
       must(cfg.enabled, 'Las compras con dinero aún no están activadas en este servidor', 503);
+      if (!cfg.live) must(await testAllowed(uid), 'Las compras de prueba están reservadas al administrador.', 403);
       const pack = diamondPackById(b.packId); must(pack, 'Paquete desconocido');
       must(isPayCurrency(b.currency), 'Moneda no admitida');
       must(b.terms === true, 'Confirma que eres mayor de edad o que quien paga te autoriza');
@@ -82,11 +89,12 @@ export async function paymentOps(uid: string, b: any, user?: AuthUser): Promise<
       const { data: pay } = await admin.from('payments').select('status, diamonds').eq('provider', 'stripe').eq('provider_ref', sid).eq('user_id', uid).maybeSingle();
       must(pay, 'No encontramos ese pago en tu cuenta', 404);
       let status: string = pay!.status;
+      if (status === 'pending' && sid.startsWith('cs_test_') && !(await testAllowed(uid))) return { status: 'test_blocked' };
       if (status === 'pending' && stripeConfig().enabled) {
         const s = await stripe(`/checkout/sessions/${sid}`);
         if (s.payment_status === 'paid') {
           const r = await applyStripePlan({ kind: 'credit', ref: sid, paymentIntent: typeof s.payment_intent === 'string' ? s.payment_intent : null, amount: typeof s.amount_total === 'number' ? s.amount_total : null, currency: typeof s.currency === 'string' ? s.currency : null });
-          status = r.endsWith('credited') || r.endsWith('already') ? 'paid' : 'review';
+          status = r === 'credit:test_no_credit' ? 'test_blocked' : r.endsWith('credited') || r.endsWith('already') ? 'paid' : 'review';
         } else if (s.status === 'expired') { await applyStripePlan({ kind: 'close', ref: sid, status: 'expired' }); status = 'expired'; }
       }
       const { data: prof } = await admin.from('profiles').select('diamonds').eq('id', uid).maybeSingle();
