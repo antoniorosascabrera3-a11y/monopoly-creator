@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Crown as CrownIcon, Shield, Star, Heart, Zap, Flame, Gem, Wrench } from 'lucide-react';
 import { usePublicProfiles, type Profile } from '../lib/me';
-import { roleDef, useRoles, type RoleDef } from '../lib/roles';
+import { roleDef, useRoles, type RoleDef, roleLabel } from '../lib/roles';
 import { useApp } from '../lib/ctx';
 import { sfx } from '../lib/sfx';
+import { t, displayName } from '../lib/i18n';
 
 export type Staff = { role?: string | null; color?: string | null };
 /** ¿Tiene un rango de staff (distinto de "player")? Los rangos vienen del catálogo `staff_roles` de Supabase. */
@@ -38,7 +39,7 @@ export function RoleIcon({ icon, color, size = 14 }: { icon: string; color: stri
   return <span className="admin-crown" style={{ color, display: 'inline-flex' }}><I size={size} fill="currentColor" strokeWidth={1.5} /></span>;
 }
 export const Crown = ({ size = 14 }: { size?: number }) => <RoleIcon icon="crown" color="#ffd23f" size={size} />;
-export const RoleBadge = ({ def, color }: { def: RoleDef; color?: string }) => <span className="admin-badge" style={{ ['--bc' as string]: color ?? def.color }} title={def.label}>{def.label.toUpperCase()}</span>;
+export const RoleBadge = ({ def, color }: { def: RoleDef; color?: string }) => <span className="admin-badge" style={{ ['--bc' as string]: color ?? def.color }} title={roleLabel(def)}>{roleLabel(def).toUpperCase()}</span>;
 export const AdminBadge = () => { const d = roleDef('admin'); return d ? <RoleBadge def={d} /> : null; };
 
 /** Nombre de jugador. Con rango de staff: degradado animado, icono e insignia con el estilo del rango (todo configurable en el panel Staff). */
@@ -56,8 +57,8 @@ export function StyledName({ def, name, color, badge = true, crown = true, class
 export function PlayerName({ name, staff, badge = true, crown = true, className = '' }: { name: string; staff?: Staff | null; badge?: boolean; crown?: boolean; className?: string }) {
   useRoles();
   const def = roleDef(staff?.role);
-  if (!def) return <span className={className}>{name}</span>;
-  return <StyledName def={def} name={name} color={staff?.color} badge={badge} crown={crown} className={className} />;
+  if (!def) return <span className={className}>{displayName(name)}</span>;
+  return <StyledName def={def} name={displayName(name)} color={staff?.color} badge={badge} crown={crown} className={className} />;
 }
 
 /** Marco negro con bordes dorados y partículas (rangos con "marco"). */
@@ -88,17 +89,17 @@ export function AdminJoinBanner({ roomId, ids, names }: { roomId: string; ids: s
     const fresh = ids.filter((id) => id !== uid && announce(id) && !seen.current.has(id) && !sessionStorage.getItem(`mc.adm.${roomId}.${id}`));
     if (!fresh.length) return;
     for (const id of fresh) { seen.current.add(id); try { sessionStorage.setItem(`mc.adm.${roomId}.${id}`, '1'); } catch { /* sin almacenamiento */ } }
-    const items = fresh.map((id) => { const d = roleDef(staff(id).role)!; return { id, name: names[id] ?? 'Staff', color: staffColor(staff(id).color, d), label: d.label, icon: d.icon }; });
+    const items = fresh.map((id) => { const d = roleDef(staff(id).role)!; return { id, name: names[id] ?? t('Staff'), color: staffColor(staff(id).color, d), label: roleLabel(d), icon: d.icon }; });
     setShow((s) => [...s, ...items]); sfx('reveal', sound);
-    const t = setTimeout(() => setShow((s) => s.filter((x) => !items.some((i) => i.id === x.id))), 5000);
-    return () => clearTimeout(t);
+    const tl = setTimeout(() => setShow((s) => s.filter((x) => !items.some((i) => i.id === x.id))), 5000);
+    return () => clearTimeout(tl);
   });
   if (!show.length) return null;
   return createPortal(
     <div className="pointer-events-none fixed inset-x-0 top-16 z-[95]" role="status">
       {show.map((s, i) => (
         <div key={s.id} className="absolute left-1/2 flex items-center gap-2 rounded-xl border-2 px-4 py-2 text-base font-black shadow-2xl" style={{ top: i * 56, background: '#000d', borderColor: '#ffd23f', animation: 'adminToast 5s ease both', color: '#fff', boxShadow: `0 0 28px ${s.color}aa` }}>
-          <RoleIcon icon={s.icon} color={s.color} size={22} /><span>{s.label}</span><span className="admin-name" style={{ ['--ac' as string]: s.color, backgroundImage: `linear-gradient(90deg, ${s.color}, #fff, ${s.color})` }}>{s.name}</span><span>ha entrado a la sala</span>
+          <RoleIcon icon={s.icon} color={s.color} size={22} /><span>{s.label}</span><span className="admin-name" style={{ ['--ac' as string]: s.color, backgroundImage: `linear-gradient(90deg, ${s.color}, #fff, ${s.color})` }}>{s.name}</span><span>{t('ha entrado a la sala')}</span>
         </div>
       ))}
     </div>, document.body);

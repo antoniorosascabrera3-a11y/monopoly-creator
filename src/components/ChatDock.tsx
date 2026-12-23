@@ -7,9 +7,10 @@ import { useApp } from '../lib/ctx';
 import { PlayerName, useStaff } from './AdminName';
 import { supabase } from '../lib/supabase';
 import { api } from '../lib/api';
+import { t, errText } from '../lib/i18n';
 
 interface Msg { id: number; user_id: string; name: string; kind: 'chat' | 'emote'; body: string; created_at: string }
-const msg = (e: unknown) => (e instanceof Error ? e.message : 'Error');
+const msg = errText;
 const muteKey = 'mc.muted';
 const readMuted = (): string[] => { try { return JSON.parse(localStorage.getItem(muteKey) ?? '[]'); } catch { return []; } };
 
@@ -51,30 +52,30 @@ export function ChatDock({ roomId, uid, bottom = 12 }: { roomId: string; uid: st
         <AnimatePresence>{pops.map((p) => { const it = SHOP.find((s) => s.id === p.body); const pk = packOfEmote(p.body); return <motion.div key={p.id} initial={{ x: -30, opacity: 0, scale: 0.6 }} animate={{ x: 0, opacity: 1, scale: 1 }} exit={{ opacity: 0, y: -10 }} className="hud-bar flex items-center gap-2 px-3 py-1.5 text-sm font-bold">{pk ? <EmoteArt id={p.body} size={52} /> : <span className="text-2xl">{it?.value}</span>}<PlayerName name={p.name} staff={staff(p.user_id)} /></motion.div>; })}</AnimatePresence>
       </div>
       <div className="fixed left-3 z-[70] flex items-end gap-2" style={{ bottom }}>
-        <button className="btn relative !p-2.5" onClick={() => { setOpen((o) => !o); setEmo(false); }} aria-label="Chat" aria-expanded={open}><MessageCircle size={20} />{unread > 0 && <span className="absolute -right-1 -top-1 rounded-full px-1.5 text-[10px] font-black text-white" style={{ background: 'var(--bad)' }}>{unread}</span>}</button>
-        <button className="btn !p-2.5" onClick={() => { setEmo((o) => !o); setOpen(false); }} aria-label="Emotes" aria-expanded={emo}><Smile size={20} /></button>
+        <button className="btn relative !p-2.5" onClick={() => { setOpen((o) => !o); setEmo(false); }} aria-label={t('Chat')} aria-expanded={open}><MessageCircle size={20} />{unread > 0 && <span className="absolute -right-1 -top-1 rounded-full px-1.5 text-[10px] font-black text-white" style={{ background: 'var(--bad)' }}>{unread}</span>}</button>
+        <button className="btn !p-2.5" onClick={() => { setEmo((o) => !o); setOpen(false); }} aria-label={t('Emotes')} aria-expanded={emo}><Smile size={20} /></button>
       </div>
       <AnimatePresence>
         {emo && <motion.div initial={{ scale: 0.7, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.7, opacity: 0 }} className="panel fixed left-3 z-[71] w-[min(92vw,300px)] p-2" style={{ bottom: bottom + 52, transformOrigin: 'bottom left' }}>
-          <div className="mb-1.5 flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label="Paquetes de emoticones">
-            <button role="tab" aria-selected={!curPack} className="chip shrink-0 text-[11px]" style={!curPack ? { background: 'var(--gold)', color: '#3a2800' } : undefined} onClick={() => setTab('basic')}>Básicos</button>
-            {ownedPacks.map((pk) => <button key={pk.id} role="tab" aria-selected={curPack?.id === pk.id} className="chip shrink-0 text-[11px]" style={curPack?.id === pk.id ? { background: 'var(--gold)', color: '#3a2800' } : undefined} onClick={() => setTab(pk.id)}>{pk.name}</button>)}
+          <div className="mb-1.5 flex gap-1 overflow-x-auto pb-0.5" role="tablist" aria-label={t('Paquetes de emoticones')}>
+            <button role="tab" aria-selected={!curPack} className="chip shrink-0 text-[11px]" style={!curPack ? { background: 'var(--gold)', color: '#3a2800' } : undefined} onClick={() => setTab('basic')}>{t('Básicos')}</button>
+            {ownedPacks.map((pk) => <button key={pk.id} role="tab" aria-selected={curPack?.id === pk.id} className="chip shrink-0 text-[11px]" style={curPack?.id === pk.id ? { background: 'var(--gold)', color: '#3a2800' } : undefined} onClick={() => setTab(pk.id)}>{t(pk.name)}</button>)}
           </div>
           <div className="grid grid-cols-4 gap-1">
             {curPack ? curPack.emotes.map(([id, name]) => <button key={id} className="btn !p-1.5" title={name} aria-label={name} onClick={() => sendEmote(id)}><EmoteArt id={id} size={42} title={name} /></button>)
-              : emotes.map((e) => <button key={e.id} className="btn !p-2 text-2xl" title={e.name} onClick={() => sendEmote(e.id)}>{/\p{Emoji}/u.test(e.value ?? '') && (e.value ?? '').length <= 4 ? e.value : <b className="text-base">{e.value}</b>}</button>)}
+              : emotes.map((e) => <button key={e.id} className="btn !p-2 text-2xl" title={t(e.name)} onClick={() => sendEmote(e.id)}>{/\p{Emoji}/u.test(e.value ?? '') && (e.value ?? '').length <= 4 ? e.value : <b className="text-base">{e.value}</b>}</button>)}
           </div>
-          <button className="muted mt-1.5 w-full text-center text-[11px] underline" onClick={() => { setEmo(false); go({ name: 'shop' }); }}>Conseguir más paquetes 💎</button>
+          <button className="muted mt-1.5 w-full text-center text-[11px] underline" onClick={() => { setEmo(false); go({ name: 'shop' }); }}>{t('Conseguir más paquetes 💎')}</button>
         </motion.div>}
         {open && <motion.div initial={{ y: 20, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 20, opacity: 0 }} className="panel fixed left-3 z-[71] flex w-[min(92vw,320px)] flex-col" style={{ bottom: bottom + 52, height: 300 }}>
           <div className="flex-1 space-y-1 overflow-y-auto p-2 text-sm">
-            {visible.length === 0 && <p className="muted text-xs">Aún no hay mensajes.</p>}
+            {visible.length === 0 && <p className="muted text-xs">{t('Aún no hay mensajes.')}</p>}
             {visible.map((m) => <div key={m.id} className={mutedRef.current.includes(m.user_id) ? 'hidden' : ''}><b style={{ color: m.user_id === uid && staff(m.user_id).role !== 'admin' ? 'var(--gold)' : undefined }}><PlayerName name={m.name} staff={staff(m.user_id)} crown badge={false} />:</b> <span className="break-words">{m.body}</span></div>)}
             <div ref={end} />
           </div>
-          {others.length > 0 && <div className="flex flex-wrap gap-1 border-t px-2 py-1" style={{ borderColor: 'var(--line)' }}>{others.map(([id, n]) => <button key={id} className="chip text-[10px]" onClick={() => toggleMute(id)} title={muted.includes(id) ? 'Quitar silencio' : 'Silenciar'}>{muted.includes(id) ? <BellOff size={10} /> : <Bell size={10} />}{n}</button>)}</div>}
+          {others.length > 0 && <div className="flex flex-wrap gap-1 border-t px-2 py-1" style={{ borderColor: 'var(--line)' }}>{others.map(([id, n]) => <button key={id} className="chip text-[10px]" onClick={() => toggleMute(id)} title={muted.includes(id) ? t('Quitar silencio') : t('Silenciar')}>{muted.includes(id) ? <BellOff size={10} /> : <Bell size={10} />}{n}</button>)}</div>}
           <form className="flex gap-1 border-t p-2" style={{ borderColor: 'var(--line)' }} onSubmit={(e) => { e.preventDefault(); send(); }}>
-            <input className="field !py-1" maxLength={200} value={txt} onChange={(e) => setTxt(e.target.value)} placeholder="Escribe un mensaje" aria-label="Mensaje" /><button className="btn btn-brand !px-2.5" aria-label="Enviar"><Send size={16} /></button>
+            <input className="field !py-1" maxLength={200} value={txt} onChange={(e) => setTxt(e.target.value)} placeholder={t('Escribe un mensaje')} aria-label={t('Mensaje')} /><button className="btn btn-brand !px-2.5" aria-label={t('Enviar')}><Send size={16} /></button>
           </form>
         </motion.div>}
       </AnimatePresence>

@@ -40,19 +40,17 @@ export function botStep(s: GameState, cfg: Config, level: BotLevel, pid: string)
       return { type: 'bankrupt' };
     }
     case 'end': {
-      if (level !== 'easy' || true) {
-        // construir en grupos completos, de forma pareja, mientras quede reserva
-        const mine = Object.entries(s.props).filter(([, o]) => o.owner === pid).map(([k]) => +k);
-        const cand = mine.filter((i) => cfg.board[i].type === 'property').sort((a, b) => (cfg.board[b].houseCost ?? 0) - (cfg.board[a].houseCost ?? 0));
-        for (const i of cand) {
-          const c = cfg.board[i].houseCost ?? 0;
-          if (me.money - c < reserve) continue;
-          if (level === 'easy' && s.props[i].houses >= 2) continue;
-          const a: Action = { type: 'build', tile: i }; if (ok(a)) return a;
-        }
-        // deshipotecar si sobra dinero
-        for (const i of mine) { if (s.props[i].mortgaged && me.money > reserve * 3) { const a: Action = { type: 'unmortgage', tile: i }; if (ok(a)) return a; } }
+      // construir en grupos completos, de forma pareja, mientras quede reserva (todos los niveles construyen; el nivel fácil se limita a 2 casas por propiedad)
+      const mine = Object.entries(s.props).filter(([, o]) => o.owner === pid).map(([k]) => +k);
+      const cand = mine.filter((i) => cfg.board[i].type === 'property').sort((a, b) => (cfg.board[b].houseCost ?? 0) - (cfg.board[a].houseCost ?? 0));
+      for (const i of cand) {
+        const c = cfg.board[i].houseCost ?? 0;
+        if (me.money - c < reserve) continue;
+        if (level === 'easy' && s.props[i].houses >= 2) continue;
+        const a: Action = { type: 'build', tile: i }; if (ok(a)) return a;
       }
+      // deshipotecar si sobra dinero
+      for (const i of mine) { if (s.props[i].mortgaged && me.money > reserve * 3) { const a: Action = { type: 'unmortgage', tile: i }; if (ok(a)) return a; } }
       void groupOf; void netWorth;
       return { type: 'endTurn' };
     }

@@ -78,6 +78,8 @@ export interface GameState {
   winner: string | null; turnCount: number; seq: number;
   trade?: Trade | null;
   timer?: Timer | null; move?: Move | null; fx?: Fx | null;
+  /** Acciones que ha jugado un bot en el turno `turn` (límite de seguridad; ver BOT_MAX_ACTIONS_PER_TURN). */
+  botActs?: { turn: number; n: number };
   /** Cómo se lanzaron los últimos dados (Antidado = un solo dado hacia atrás; Paso Doble = recorrido ×2). */
   rollKind?: RollMod | null;
   left?: string[];

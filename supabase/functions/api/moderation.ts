@@ -1,6 +1,6 @@
 // Rangos de staff y moderación: expulsar, banear por tiempo, palabras prohibidas, registro de acciones.
 // Todo se valida aquí con los permisos reales de la tabla `staff_roles` del que llama (nunca con lo que diga el cliente).
-import { admin, Fail, must, isUuid } from './lib.ts';
+import { admin, Fail, must, isUuid, rpc } from './lib.ts';
 import { findProfanity, PROFANITY_MESSAGE } from '../_shared/profanity.ts';
 import { DIAMOND_CONFIG } from '../_shared/engine/index.ts';
 
@@ -38,16 +38,13 @@ export async function assertNotBanned(uid: string) {
   const b = await activeBan(uid); if (!b) return;
   const left = Math.max(1, Math.ceil((new Date(b.until).getTime() - Date.now()) / 60000));
   const txt = left >= 1440 ? `${Math.ceil(left / 1440)} día(s)` : left >= 60 ? `${Math.ceil(left / 60)} hora(s)` : `${left} minuto(s)`;
-  throw new Fail(`Tu cuenta está suspendida (te quedan ${txt}).${b.reason ? ' Motivo: ' + b.reason : ''}`, 403);
+  throw new Fail(b.reason ? `Tu cuenta está suspendida (te quedan ${txt}). Motivo: ${b.reason}` : `Tu cuenta está suspendida (te quedan ${txt}).`, 403);
 }
 
 async function kickFromRoom(target: string, room: any, h: Helpers) { // deno-lint-ignore-line no-explicit-any
   await admin.from('room_kicks').upsert({ room_id: room.id, user_id: target }, { onConflict: 'room_id,user_id', ignoreDuplicates: true });
   if (room.status === 'lobby') {
-    await admin.from('room_players').delete().eq('room_id', room.id).eq('user_id', target);
-    const left = await h.members(room.id);
-    if (!left.length) await admin.from('rooms').delete().eq('id', room.id);
-    else if (room.host === target) await admin.from('rooms').update({ host: left[0].user_id }).eq('id', room.id);
+    await rpc('lobby_leave', { p_room: room.id, p_user: target }, 'modKick', 'No se pudo expulsar al jugador, inténtalo otra vez', { roomId: room.id, userId: target }); // quita al jugador, reasigna anfitrión y cierra la sala vacía en una sola operación
   } else if (room.status === 'playing') await h.play(target, room.id, crypto.randomUUID(), { type: 'resign' });
 }
 const roomsOf = async (uid: string) => {

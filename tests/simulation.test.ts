@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { applyAction, can, classicConfig, createGame, themeConfig, type Action, type GameState } from '@engine/index.ts';
+import { applyAction, can, classicConfig, createGame, themeConfig, THEME_ORDER, type Action, type GameState } from '@engine/index.ts';
 
 function mulberry(a: number) { return () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
@@ -59,10 +59,10 @@ describe('simulación de partidas completas con bots', () => {
     }
   });
 
-  it('mapas de 48 casillas: posiciones, cárcel y propiedades se mantienen válidas', { timeout: 120000 }, () => {
-    for (const id of ['metro', 'mexico'] as const) for (let g = 0; g < 3; g++) {
+  it('mapas de 48 casillas (los 14): posiciones, cárcel y propiedades se mantienen válidas', { timeout: 240000 }, () => {
+    for (const id of THEME_ORDER) for (let g = 0; g < (id === 'metro' || id === 'mexico' ? 3 : 1); g++) {
       const cfg = themeConfig(id); cfg.rules.startMoney = 500; cfg.rules.specialCards = false;
-      const rnd = mulberry(500 + g * 11 + id.length);
+      const rnd = mulberry(500 + g * 11 + [...id].reduce((a, c) => a * 31 + c.charCodeAt(0), 7));
       let s = createGame(Array.from({ length: 3 + g * 2 }, (_, i) => ({ id: 'p' + i, name: 'J' + i, token: 't', color: '#000' })), cfg, rnd);
       expect(s.size).toBe(48);
       let jailed = 0; let wins = 0;

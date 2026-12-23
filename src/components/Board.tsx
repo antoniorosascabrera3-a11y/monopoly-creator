@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { Config, GameState, Player } from '@engine/index.ts';
 import { TokenIcon } from './ui';
 import { tileArt } from '../utils/tileArt';
+import { tServer } from '../lib/i18n';
 
 /** Posición en la cuadrícula de la casilla i, para un tablero de `side` casillas por lado (10 = clásico, 12 = ampliado). */
 export function cell(i: number, side = 10) {
@@ -44,7 +45,7 @@ export function Board({ state, cfg, onTile, center }: { state: GameState; cfg: C
           const { col, row } = cell(i, S); const o = state.props[i]; const here = state.players.filter((p) => !p.bankrupt && (disp[p.id] ?? p.pos) === i);
           const corner = i % S === 0;
           return (
-            <button key={i} onClick={() => onTile(i)} aria-label={t.name} className="relative flex flex-col overflow-hidden border text-center" style={{ gridColumn: col, gridRow: row, borderColor: 'var(--line)', background: 'var(--tile)', opacity: o?.mortgaged ? 0.55 : 1 }}>
+            <button key={i} onClick={() => onTile(i)} aria-label={tServer(t.name)} className="relative flex flex-col overflow-hidden border text-center" style={{ gridColumn: col, gridRow: row, borderColor: 'var(--line)', background: 'var(--tile)', opacity: o?.mortgaged ? 0.55 : 1 }}>
               {t.type === 'property' && (
                 <div className="relative flex h-[24%] w-full items-center justify-center gap-[2%]" style={{ background: t.color }}>
                   {o && o.houses > 0 && o.houses < 5 && Array.from({ length: o.houses }, (_, k) => <span key={k} className="h-[60%] w-[16%] rounded-[1px] bg-green-600 ring-1 ring-black/50" />)}
@@ -53,7 +54,7 @@ export function Board({ state, cfg, onTile, center }: { state: GameState; cfg: C
               )}
               <div className="flex flex-1 flex-col items-center justify-center px-[3%] leading-[1.1]" style={{ fontSize: corner ? '1.5cqw' : S === 10 ? '1.25cqw' : '1.05cqw', fontWeight: 600 }}>
                 {(ICON[t.type] || t.type === 'property') && <span style={{ fontSize: corner ? '4cqw' : `${(S === 10 ? 2.2 : 1.9)}cqw` }}>{ICON[t.type] ?? tileArt(t.name, t.type)}</span>}
-                <span className="tname">{t.name}</span>
+                <span className="tname">{tServer(t.name)}</span>
                 {t.price ? <span className="muted tname">${t.price}</span> : t.amount ? <span className="muted tname">${t.amount}</span> : null}
               </div>
               {o && <div className="w-full" style={{ height: '0.9cqw', background: colorOf(o.owner) }} />}

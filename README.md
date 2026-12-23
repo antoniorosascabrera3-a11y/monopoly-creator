@@ -1,6 +1,6 @@
 # TOÑOPOLY
 
-Juego web multijugador (2–6 jugadores) inspirado en el Toñopoly clásico, con reglas, tablero, cartas y fichas personalizables.
+Juego web multijugador (2–8 jugadores, 14 mapas, 6 idiomas) inspirado en el Toñopoly clásico, con reglas, tablero, cartas y fichas personalizables.
 
 - **Frontend:** React 19 + TypeScript + Vite + Tailwind 4 + Framer Motion
 - **Backend:** Supabase (PostgreSQL + Realtime + Auth anónima + 1 Edge Function)
@@ -16,7 +16,7 @@ supabase/migrations/      esquema + RLS + Realtime
 supabase/functions/api/   único punto de escritura de salas y partidas
 supabase/functions/_shared/engine/   reglas del juego (compartidas)
 tests/                    pruebas de reglas económicas, turnos y simulación de partidas
-docs/                     SETUP_SUPABASE.md · DEPLOY.md · STATUS.md
+docs/                     SETUP_SUPABASE.md · DEPLOY.md · PAGOS.md · IDIOMAS.md · STATUS.md
 ```
 
 ## Comandos

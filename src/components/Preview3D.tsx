@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { t } from '../lib/i18n';
 
 /** Vista previa 3D giratoria (arrastra para rotar): ficha con el color elegido o dado con el color elegido. */
 export function Preview3D({ kind, color }: { kind: 'pawn' | 'die'; color: string }) {
@@ -7,7 +8,7 @@ export function Preview3D({ kind, color }: { kind: 'pawn' | 'die'; color: string
   useEffect(() => {
     const el = ref.current; if (!el) return;
     let renderer: THREE.WebGLRenderer;
-    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { el.textContent = 'Vista 3D no disponible en este dispositivo'; return; }
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { el.textContent = t('Vista 3D no disponible en este dispositivo'); return; }
     const W = el.clientWidth || 200, H = el.clientHeight || 160; renderer.setSize(W, H); renderer.setPixelRatio(Math.min(2, devicePixelRatio)); el.appendChild(renderer.domElement);
     const scene = new THREE.Scene(); const cam = new THREE.PerspectiveCamera(35, W / H, 0.1, 50); cam.position.set(0, 1.2, 4.2); cam.lookAt(0, 0.5, 0);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x333344, 1.6)); const dl = new THREE.DirectionalLight(0xffffff, 2.2); dl.position.set(3, 5, 4); scene.add(dl);
@@ -29,5 +30,5 @@ export function Preview3D({ kind, color }: { kind: 'pawn' | 'die'; color: string
     let raf = 0; const loop = () => { if (!drag) obj.rotation.y += 0.012; if (kind === 'die' && !drag) obj.rotation.x += 0.006; renderer.render(scene, cam); raf = requestAnimationFrame(loop); }; loop();
     return () => { cancelAnimationFrame(raf); window.removeEventListener('pointerup', up); window.removeEventListener('pointermove', move); renderer.dispose(); mat.dispose(); el.innerHTML = ''; };
   }, [kind, color]);
-  return <div ref={ref} className="h-40 w-full cursor-grab touch-none rounded-xl" style={{ background: 'radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--gold) 25%, transparent), transparent 70%)' }} aria-label="Vista previa 3D" />;
+  return <div ref={ref} className="h-40 w-full cursor-grab touch-none rounded-xl" style={{ background: 'radial-gradient(circle at 50% 40%, color-mix(in srgb, var(--gold) 25%, transparent), transparent 70%)' }} aria-label={t('Vista previa 3D')} />;
 }

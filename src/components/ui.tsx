@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { useApp } from '../lib/ctx';
 import { pieceOfToken } from '@engine/index.ts';
 import { rgbThumb, thumbUrl } from '../utils/vehicles3d';
+import { t } from '../lib/i18n';
 
 export function TokenIcon({ token, color, size = 28, fs }: { token: string; color: string; size?: number | string; fs?: string }) {
   const img = token.startsWith('data:image/');
@@ -38,7 +39,7 @@ export function Page({ title, children, wide }: { title: string; children: React
   return (
     <div className={`mx-auto w-full px-4 pb-16 pt-4 ${wide ? 'max-w-5xl' : 'max-w-xl'}`}>
       <div className="mb-5 flex items-center gap-3">
-        <button className="btn !px-3 !py-1.5" onClick={() => go({ name: 'menu' })} aria-label="Volver al menú">←</button>
+        <button className="btn !px-3 !py-1.5" onClick={() => go({ name: 'menu' })} aria-label={t('Volver al menú')}>←</button>
         <h1 className="display text-2xl">{title}</h1>
       </div>
       {children}

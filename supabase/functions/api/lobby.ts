@@ -1,6 +1,6 @@
 // Sala de espera: lecturas y escrituras de fichas con tolerancia a la columna `room_players.token_set`
 // (si todavía no se ejecutó la migración, todo sigue funcionando y las fichas se tratan como elegidas por su dueño).
-import { admin, Fail } from './lib.ts';
+import { admin, Fail, logServer } from './lib.ts';
 import { FREE_PIECE_TOKENS, isPremiumPiece, ownsPiece, pieceOfToken, pieceToken, type Holder } from '../_shared/engine/index.ts';
 
 export type RPRow = { user_id: string; name: string; token: string; color: string; token_set?: boolean | null; joined_at?: string };
@@ -45,7 +45,7 @@ export async function favoriteToken(uid: string): Promise<string | null> {
     const t = id ? pieceToken(id) : null; if (!t || !pieceOfToken(t)) return null;
     if (isPremiumPiece(id!) && !ownsPiece(await boughtItems(uid), id!)) return null;
     return t;
-  } catch { return null; }
+  } catch (e) { await logServer('warn', 'favoriteToken', (e as Error).message, { userId: uid }); return null; } // la ficha favorita es opcional: si falla se usa una libre
 }
 /** Recuerda la última pieza elegida para asignársela al entrar a otra sala. Si falla, no importa. */
 export async function rememberPiece(uid: string, token: string) {
@@ -54,6 +54,6 @@ export async function rememberPiece(uid: string, token: string) {
     const { data } = await admin.from('profiles').select('equipped').eq('id', uid).maybeSingle(); if (!data) return;
     const eq = (data.equipped ?? {}) as Record<string, string>; if (eq.piece === id) return;
     await admin.from('profiles').update({ equipped: { ...eq, piece: id } }).eq('id', uid);
-  } catch { /* opcional */ }
+  } catch (e) { await logServer('warn', 'rememberPiece', (e as Error).message, { userId: uid }); } // recordar la pieza es opcional: no debe impedir el cambio
 }
 export { FREE_PIECE_TOKENS };

@@ -102,10 +102,10 @@ export function awards(m: MatchSummary): { key: string; title: string; player: s
   const add = (key: string, title: string, p: MatchPlayer | null, v: string) => { if (p) out.push({ key, title, player: p.id, value: v }); };
   const r = best((p) => p.stats.rent); add('rent', 'Rey del alquiler', r, `$${r?.stats.rent ?? 0} cobrados`);
   const pay = best((p) => p.stats.paid); add('paid', 'El que más pagó', pay, `$${pay?.stats.paid ?? 0}`);
-  const tr = best((p) => p.stats.trades); add('trader', 'El negociador', tr, `${tr?.stats.trades ?? 0} tratos`);
-  const ho = best((p) => p.stats.hotels + p.stats.houses); add('builder', 'El constructor', ho, `${(ho?.stats.hotels ?? 0) + (ho?.stats.houses ?? 0)} obras`);
-  const ca = best((p) => p.stats.cards); add('cards', 'Maestro de cartas', ca, `${ca?.stats.cards ?? 0} cartas`);
-  const ja = best((p) => p.stats.jail); add('jail', 'El prisionero', ja, `${ja?.stats.jail ?? 0} veces en la cárcel`);
+  const tr = best((p) => p.stats.trades); add('trader', 'El negociador', tr, tr?.stats.trades === 1 ? '1 trato' : `${tr?.stats.trades ?? 0} tratos`);
+  const ho = best((p) => p.stats.hotels + p.stats.houses); add('builder', 'El constructor', ho, (ho?.stats.hotels ?? 0) + (ho?.stats.houses ?? 0) === 1 ? '1 obra' : `${(ho?.stats.hotels ?? 0) + (ho?.stats.houses ?? 0)} obras`);
+  const ca = best((p) => p.stats.cards); add('cards', 'Maestro de cartas', ca, ca?.stats.cards === 1 ? '1 carta' : `${ca?.stats.cards ?? 0} cartas`);
+  const ja = best((p) => p.stats.jail); add('jail', 'El prisionero', ja, ja?.stats.jail === 1 ? '1 vez en la cárcel' : `${ja?.stats.jail ?? 0} veces en la cárcel`);
   const bg = best((p) => p.stats.biggest); add('big', 'La mayor transacción', bg, `$${bg?.stats.biggest ?? 0}`);
   return out;
 }

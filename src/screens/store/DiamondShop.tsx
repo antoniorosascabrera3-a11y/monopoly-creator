@@ -6,9 +6,9 @@ import { Loader2, ShieldCheck } from 'lucide-react';
 import { DIAMOND_PACKS, DIAMOND_CONFIG, diamondPackById, diamondPackTotal, formatMoney, payPrice, suggestCurrency, isPayCurrency, shopItem, type DiamondPack, type PayCurrency, type PaymentRow } from '@engine/index.ts';
 import { api } from '../../lib/api';
 import { useApp } from '../../lib/ctx';
-import { getLang, langInfo, t } from '../../lib/i18n';
+import { getLang, langInfo, t, errText, fmtDateTime } from '../../lib/i18n';
 
-const msg = (e: unknown) => (e instanceof Error ? e.message : t('Error'));
+const msg = errText;
 interface PackInfo { restricted?: boolean; enabled: boolean; mode: 'test' | 'live' | null; registered: boolean; packs: readonly DiamondPack[]; currencies: readonly PayCurrency[] }
 interface LedgerRow { delta: number; reason: string; ref: string; balance_after: number | null; created_at: string }
 
@@ -124,7 +124,7 @@ export function DiamondShop() {
         {pays?.length === 0 && <p className="muted text-xs">{t('Todavía no has comprado diamantes.')}</p>}
         {!!pays?.length && <ul className="max-h-56 divide-y overflow-y-auto text-sm" style={{ borderColor: 'var(--line)' }}>{pays.map((r) => { const st = STATUS()[r.status] ?? STATUS().pending; const pk = diamondPackById(r.pack_id); return (
           <li key={r.id} className="flex items-center gap-2 py-1.5">
-            <span className="min-w-0 flex-1"><span className="block truncate">{pk ? t(pk.name) : r.pack_id} · {r.diamonds} 💎</span><span className="muted block text-[11px]">{new Date(r.created_at).toLocaleString(langInfo().locale)} · {formatMoney(r.amount, r.currency, langInfo().locale)}</span></span>
+            <span className="min-w-0 flex-1"><span className="block truncate">{pk ? t(pk.name) : r.pack_id} · {r.diamonds} 💎</span><span className="muted block text-[11px]">{fmtDateTime(r.created_at)} · {formatMoney(r.amount, r.currency, langInfo().locale)}</span></span>
             {r.status === 'pending' && <button className="btn !px-2 !py-0.5 text-xs" onClick={() => verify(r)}>{t('Verificar')}</button>}
             <b className="text-xs" style={{ color: st.color }}>{r.provider_ref.startsWith('cs_test_') ? t('Prueba') + ' · ' : ''}{st.text}</b>
           </li>); })}</ul>}
@@ -136,7 +136,7 @@ export function DiamondShop() {
         {showLedger && ledger === null && <p className="muted text-xs">{t('Cargando…')}</p>}
         {showLedger && ledger?.length === 0 && <p className="muted text-xs">{t('Todavía no tienes movimientos. Juega una partida para ganar tus primeros 💎.')}</p>}
         {showLedger && !!ledger?.length && <ul className="max-h-52 divide-y overflow-y-auto" style={{ borderColor: 'var(--line)' }}>{ledger.map((r, i) => (
-          <li key={i} className="flex items-center gap-2 py-1.5"><span className="min-w-0 flex-1"><span className="block truncate">{r.reason === 'compra' ? `${t('Compra')}: ${shopItem(r.ref)?.name ?? r.ref}` : REASON()[r.reason] ?? r.reason}</span><span className="muted block text-[11px]">{new Date(r.created_at).toLocaleString(lang === 'es' ? undefined : langInfo().locale)}</span></span><b className="tabular-nums" style={{ color: r.delta >= 0 ? 'var(--good, #16a34a)' : 'var(--bad, #e11d48)' }}>{r.delta >= 0 ? '+' : ''}{r.delta} 💎</b>{r.balance_after !== null && <span className="muted w-14 text-right text-[11px] tabular-nums">{r.balance_after}</span>}</li>))}</ul>}
+          <li key={i} className="flex items-center gap-2 py-1.5"><span className="min-w-0 flex-1"><span className="block truncate">{r.reason === 'compra' ? `${t('Compra')}: ${t(shopItem(r.ref)?.name ?? r.ref)}` : REASON()[r.reason] ?? r.reason}</span><span className="muted block text-[11px]">{fmtDateTime(r.created_at)}</span></span><b className="tabular-nums" style={{ color: r.delta >= 0 ? 'var(--good, #16a34a)' : 'var(--bad, #e11d48)' }}>{r.delta >= 0 ? '+' : ''}{r.delta} 💎</b>{r.balance_after !== null && <span className="muted w-14 text-right text-[11px] tabular-nums">{r.balance_after}</span>}</li>))}</ul>}
       </section>
     </div>
   );

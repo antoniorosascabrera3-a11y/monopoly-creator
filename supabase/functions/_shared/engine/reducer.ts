@@ -7,7 +7,9 @@ const JAILOF = (s: GameState) => NB(s) / 4;
 import { OFFENSIVE, SPECIALS, SPECIAL_CONFIG, SPECIAL_IDS, SPECIAL_LEVELS, TIMER_CONFIG, type SpecialId } from './specials.ts';
 
 type Rng = () => number;
-const err = (m: string): never => { throw new Error(m); };
+/** Jugada ilegal o petición inválida (esperado: la persona se equivocó o llegó tarde). Cualquier OTRO error del motor es un fallo real y se registra. */
+export class RuleError extends Error { constructor(m: string) { super(m); this.name = 'RuleError'; } }
+const err = (m: string): never => { throw new RuleError(m); };
 const need = (c: unknown, m: string) => { if (!c) err(m); };
 export const cur = (s: GameState) => s.players[s.turn];
 const pl = (s: GameState, id: string): Player => s.players.find((p) => p.id === id) ?? err('Jugador no encontrado');
@@ -178,7 +180,7 @@ function eliminate(s: GameState, pid: string, creditor: string | null) {
     else delete s.props[+k];
   }
   if (s.trade && (s.trade.from === pid || s.trade.to === pid)) s.trade = null;
-  log(s, `${p.name} queda eliminado${creditor ? ` y entrega todo a ${pl(s, creditor).name}` : ''}.`);
+  log(s, creditor ? `${p.name} queda eliminado y entrega todo a ${pl(s, creditor).name}.` : `${p.name} queda eliminado.`);
   const left = alive(s);
   if (left.length === 1) { s.winner = left[0].id; s.phase = 'over'; log(s, `¡${left[0].name} gana la partida!`); }
 }
@@ -318,14 +320,14 @@ function applyCore(prev: GameState, a: Action, actor: string, cfg: Config, rng: 
       if (mod === 'anti') { // Antidado: un solo dado y se retrocede; sin dinero por la Salida ni dobles
         const d = 1 + Math.floor(rng() * SPECIAL_CONFIG.antidado.sides);
         s.dice = [d, 0]; s.extra = false;
-        log(s, `${p.name} usa Antidado: saca ${d} y retrocede ${d} casilla${d === 1 ? '' : 's'}.`);
+        log(s, `${p.name} usa Antidado: saca ${d} y retrocede ${d} ${d === 1 ? 'casilla' : 'casillas'}.`);
         moveTo(s, cfg, rng, (((p.pos - d) % NB(s)) + NB(s)) % NB(s), false, 0, -1);
         return done(s);
       }
       if (mod === 'precise') { // Dado de precisión: un solo dado con el valor elegido; avanza, sin dobles
         const d = Math.min(6, Math.max(1, p.rollValue ?? 1)); p.rollValue = undefined;
         s.dice = [d, 0]; s.extra = false;
-        log(s, `${p.name} usa Dado de precisión: elige ${d} y avanza ${d} casilla${d === 1 ? '' : 's'}.`);
+        log(s, `${p.name} usa Dado de precisión: elige ${d} y avanza ${d} ${d === 1 ? 'casilla' : 'casillas'}.`);
         moveTo(s, cfg, rng, (p.pos + d) % NB(s), true);
         return done(s);
       }
@@ -650,7 +652,15 @@ function useSpecial(s: GameState, cfg: Config, rng: Rng, me: Player, a: Extract<
         }
         if (!hit) break;
       }
-      log(s, `${me.name} dispara el Bazooka contra ${ts.map((t) => t.name).join(' y ')}: ${money(lost)} perdidos y ${tiles.length} casa${tiles.length === 1 ? '' : 's'} destruida${tiles.length === 1 ? '' : 's'}${tiles.length ? ` (${[...new Set(tiles)].map((i) => cfg.board[i].name).join(', ')})` : ''}.`);
+      // Frases completas (sin palabras sueltas pegadas) para que cada idioma pueda traducirlas enteras.
+      const n = tiles.length; const list = [...new Set(tiles)].map((i) => cfg.board[i].name).join(', '); const rival = ts[0]?.name ?? '';
+      if (ts.length > 1) {
+        if (n === 0) log(s, `${me.name} dispara el Bazooka contra ${ts[0].name} y ${ts[1].name}: ${money(lost)} perdidos y ninguna casa destruida.`);
+        else if (n === 1) log(s, `${me.name} dispara el Bazooka contra ${ts[0].name} y ${ts[1].name}: ${money(lost)} perdidos y 1 casa destruida (${list}).`);
+        else log(s, `${me.name} dispara el Bazooka contra ${ts[0].name} y ${ts[1].name}: ${money(lost)} perdidos y ${n} casas destruidas (${list}).`);
+      } else if (n === 0) log(s, `${me.name} dispara el Bazooka contra ${rival}: ${money(lost)} perdidos y ninguna casa destruida.`);
+      else if (n === 1) log(s, `${me.name} dispara el Bazooka contra ${rival}: ${money(lost)} perdidos y 1 casa destruida (${list}).`);
+      else log(s, `${me.name} dispara el Bazooka contra ${rival}: ${money(lost)} perdidos y ${n} casas destruidas (${list}).`);
       fx({ targets: ts.map((t) => t.id), tiles, lost, reflected }); break;
     }
     case 'swap': {
@@ -706,6 +716,8 @@ function useSpecial(s: GameState, cfg: Config, rng: Rng, me: Player, a: Extract<
 
 /* ───────── Temporizadores (los controla el servidor) ───────── */
 
+/** Pausa de un bot entre acciones de gestión consecutivas del mismo turno. */
+export const BOT_FOLLOWUP_MS = 450;
 const secOf = (v: number | undefined, def: number) => (typeof v === 'number' && Number.isFinite(v) ? v : def);
 
 /**
@@ -721,7 +733,9 @@ export function armTimer(prev: GameState, s: GameState, cfg: Config, now: number
     const k = s.phase === 'roll' ? 'roll' : s.phase === 'auction' ? 'auction' : 'manage';
     const moved = !!s.move && s.move.n !== (prev.move?.n ?? 0);
     const grace = moved ? Math.min(TIMER_CONFIG.graceMaxMs, TIMER_CONFIG.graceBaseMs + Math.min(s.move!.steps, 24) * TIMER_CONFIG.graceStepMs) : 0;
-    s.timer = { kind: k, turn: s.turnCount, at: now, startsAt: now + grace, deadline: now + grace + BOT_THINK_MS[bot] };
+    // Varias acciones de gestión seguidas del mismo bot en el mismo turno (construir, hipotecar…): pausa corta, para que un bot rico no tarde más de un minuto en construir
+    const followUp = !moved && s.phase === 'end' && prev.phase === 'end' && prev.turnCount === s.turnCount;
+    s.timer = { kind: k, turn: s.turnCount, at: now, startsAt: now + grace, deadline: now + grace + (followUp ? Math.min(BOT_THINK_MS[bot], BOT_FOLLOWUP_MS) : BOT_THINK_MS[bot]) };
     return;
   }
   const kind = s.phase === 'roll' ? 'roll' : s.phase === 'auction' ? 'auction' : 'manage';
@@ -764,6 +778,68 @@ export function applyTimeout(prev: GameState, cfg: Config, rng: Rng, now: number
   return res;
 }
 export const IDLE_LIMIT = 3;
+/** Acciones máximas de un bot en un mismo turno (construir, hipotecar, pujar…). Una vuelta normal usa menos de 20. */
+export const BOT_MAX_ACTIONS_PER_TURN = 120; // medido con 1 000 partidas: el turno más largo de un bot rico fue de 61 acciones (una casa por acción); 60 recortaba decisiones legítimas
+
+/** La acción más conservadora que es legal ahora mismo para `pid`, o `null` si ninguna lo es (estado incoherente). Nunca lanza. */
+export function safeAction(s: GameState, cfg: Config, pid: string): Action | null {
+  const order: Action[] = s.phase === 'auction' ? [{ type: 'pass' }]
+    : s.phase === 'buy' ? [{ type: 'decline' }]
+    : s.phase === 'debt' ? [{ type: 'payDebt' }, { type: 'bankrupt' }]
+    : s.phase === 'roll' ? [{ type: 'roll' }]
+    : [{ type: 'endTurn' }];
+  for (const a of order) if (can(s, a, pid, cfg)) return a;
+  if (s.phase === 'debt') { const l = liquidation(s, cfg, pid); if (l) return l; }
+  for (const a of [{ type: 'endTurn' }, { type: 'decline' }, { type: 'pass' }, { type: 'roll' }, { type: 'bankrupt' }, { type: 'resign' }] as Action[]) if (can(s, a, pid, cfg)) return a; // «resign» solo si el motor lo permite (no durante una subasta)
+  return null;
+}
+
+/**
+ * Cura estados incoherentes que dejarían la partida detenida para siempre (p. ej. fase «subasta» o «deuda» sin subasta ni deuda).
+ * Devuelve el estado corregido o `null` si no hay nada que corregir. Es pura: no modifica `prev`.
+ */
+export function repairState(prev: GameState, cfg: Config, now: number): GameState | null {
+  if (prev.phase === 'over') return null;
+  const s = structuredClone(prev); let why: string | null = null;
+  if (s.phase === 'auction' && (!s.auction || s.auction.active.length === 0)) { s.auction = null; settle(s); why = 'subasta sin subasta'; }
+  else if (s.phase === 'debt' && !s.debt) { settle(s); why = 'deuda sin deuda'; }
+  else if (s.phase === 'auction' && s.auction && !s.auction.active.every((id) => s.players.some((p) => p.id === id && !p.bankrupt))) {
+    s.auction.active = s.auction.active.filter((id) => s.players.some((p) => p.id === id && !p.bankrupt)); s.auction.idx = 0;
+    if (s.auction.leader && !s.auction.active.includes(s.auction.leader)) s.auction.leader = null;
+    if (s.auction.active.length === 0) { s.auction = null; settle(s); } else finishAuction(s);
+    why = 'subasta con jugadores eliminados';
+  } else if (cur(s).bankrupt && s.phase !== 'over') { why = 'turno de un jugador eliminado'; s.phase = 'end'; advance(s, cfg, () => 0.5); }
+  if (!why) return null;
+  log(s, 'El servidor corrigió un estado inconsistente de la partida.'); s.seq++;
+  armTimer(prev, s, cfg, now);
+  return s;
+}
+
+/**
+ * Igual que `applyTimeout`, pero GARANTIZA avance: si la decisión automática falla por un error inesperado (no por «todavía no vence»),
+ * se aplica la acción segura y, si el estado mismo es incoherente, se repara. Así un fallo de la lógica de un bot nunca deja la partida
+ * detenida en el mismo estado. Devuelve `recovered` con el motivo cuando tuvo que usar la salida segura (el servidor lo anota en su bitácora).
+ */
+export function applyTimeoutSafe(prev: GameState, cfg: Config, rng: Rng, now: number): { state: GameState; actor: string; action: Action; recovered?: string } {
+  try { return applyTimeout(prev, cfg, rng, now); } catch (e) {
+    if (e instanceof RuleError && /todavía no vence|No hay temporizador/.test(e.message)) throw e; // no es un fallo: aún no toca
+    const who = actorOf(prev); const reason = (e as Error)?.message ?? String(e);
+    if (!who || prev.phase === 'over') throw e;
+    // 1) si el estado mismo es incoherente (la causa más probable de que el turno no avance), se repara sin eliminar a nadie
+    const fixed = repairState(prev, cfg, now);
+    if (fixed) return { state: fixed, actor: who, action: { type: 'repair' } as unknown as Action, recovered: `${reason} · estado reparado` };
+    // 2) si no, la acción más conservadora que el motor acepte
+    const a = safeAction(prev, cfg, who);
+    if (a) {
+      const st = applyAction(prev, a, who, cfg, rng, now);
+      const bp = prev.players.find((p) => p.id === who);
+      if (bp?.bot) st.botActs = { turn: prev.turnCount, n: (prev.botActs && prev.botActs.turn === prev.turnCount ? prev.botActs.n : 0) + 1 };
+      return { state: st, actor: who, action: a, recovered: reason };
+    }
+    throw e;
+  }
+}
+
 /** 3 turnos ausentes: en competitivo abandona (pierde); en casual un bot lo reemplaza si la sala lo permite, si no abandona. */
 function idlePolicy(s: GameState, cfg: Config, rng: Rng, p: Player) {
   if (cfg.rules.mode !== 'competitive' && cfg.rules.botReplace) { p.bot = 'normal'; p.replaced = true; p.idle = 0; log(s, `${p.name} estuvo ausente: un bot toma su lugar.`); return; }
@@ -771,8 +847,10 @@ function idlePolicy(s: GameState, cfg: Config, rng: Rng, p: Player) {
   const wasTurn = s.players[s.turn].id === p.id;
   const owed = s.debt && s.debt.payer === p.id ? s.debt.creditor : null;
   s.auction = null; s.trade = null; s.debt = null;
+  const wasAuction = s.phase === 'auction', wasDebt = s.phase === 'debt';
   eliminate(s, p.id, owed);
   if (s.phase !== 'over' && wasTurn) { s.phase = 'end'; advance(s, cfg, rng); }
+  else if (s.phase !== 'over' && (wasAuction || wasDebt)) settle(s); // se canceló una subasta o deuda que NO era del jugador en turno: sigue el turno de quien lo tiene (antes la fase se quedaba en «subasta» sin subasta y la partida no avanzaba nunca)
   s.seq++;
 }
 function applyTimeoutCore(prev: GameState, cfg: Config, rng: Rng, now: number): { state: GameState; actor: string; action: Action } {
@@ -780,14 +858,19 @@ function applyTimeoutCore(prev: GameState, cfg: Config, rng: Rng, now: number): 
   const who = actorOf(prev); const bp = prev.players.find((p) => p.id === who);
   if (t && bp?.bot && prev.phase !== 'over') { // turno de un bot: juega con las mismas reglas que un humano
     need(now >= t.deadline, 'El tiempo todavía no vence');
-    const a = botStep(prev, cfg, bp.bot, bp.id) ?? ({ type: prev.phase === 'auction' ? 'pass' : 'endTurn' } as Action);
-    return { state: applyAction(prev, a, bp.id, cfg, rng, now), actor: bp.id, action: a };
+    const acts = prev.botActs && prev.botActs.turn === prev.turnCount ? prev.botActs.n : 0;
+    // Tope por turno: si un bot (por un fallo de su lógica) encadenara acciones sin terminar, se le cierra el turno. Nunca debería activarse.
+    const fallback = (): Action => safeAction(prev, cfg, bp.id) ?? ({ type: prev.phase === 'auction' ? 'pass' : 'endTurn' } as Action);
+    const a = acts >= BOT_MAX_ACTIONS_PER_TURN ? fallback() : (botStep(prev, cfg, bp.bot, bp.id) ?? fallback());
+    const st = applyAction(prev, a, bp.id, cfg, rng, now);
+    st.botActs = { turn: prev.turnCount, n: acts + 1 };
+    return { state: st, actor: bp.id, action: a };
   }
   need(t && prev.phase !== 'over', 'No hay temporizador activo');
   need(now >= t!.deadline, 'El tiempo todavía no vence');
   const cp = prev.players[prev.turn];
   const run = (st: GameState, a: Action, who: string) => applyAction(st, a, who, cfg, rng, now);
-  const warn = (st: GameState, text: string) => { const c = structuredClone(st); c.log.push(text); return c; };
+  const warn = (st: GameState, text: string) => { const c = structuredClone(st); log(c, text); return c; };
   if (t!.kind === 'auction' && prev.auction) {
     const bidder = prev.auction.active[prev.auction.idx];
     const name = prev.players.find((p) => p.id === bidder)?.name ?? '';

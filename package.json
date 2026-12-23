@@ -9,7 +9,14 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "typecheck:edge": "tsc -p tsconfig.edge.json"
+    "typecheck:edge": "tsc -p tsconfig.edge.json",
+    "test:int": "vitest run --config vitest.int.config.ts",
+    "test:e2e": "node tests/e2e/smoke.mjs",
+    "stack:up": "node scripts/stack/up.mjs",
+    "stack:down": "node scripts/stack/down.mjs",
+    "sim": "node scripts/sim/run.ts --games 1000 --seed 1 --out docs/evidence/sim-1000",
+    "sim:liga": "node scripts/sim/arena.ts --games 1200 --out docs/evidence/liga-niveles",
+    "migrations:build": "node scripts/build-migrations.mjs"
   },
   "dependencies": {
     "@fontsource-variable/nunito": "^5.3.1",

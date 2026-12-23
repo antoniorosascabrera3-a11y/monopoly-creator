@@ -19,14 +19,14 @@ export { GENRE, TRAIL_ICON, FX_ICON, iconOf } from './icons';
 
 /** Descripción corta del objeto, tomada del catálogo (la misma que valida el servidor). */
 export function descOf(it: ShopItem): string {
-  if (it.type === 'piece') return PREMIUM_PIECES.find((p) => p.id === it.value)?.desc ?? '';
-  if (it.type === 'trail') return trailById(it.id)?.desc ?? 'Tu ficha no deja ningún rastro.';
-  if (it.type === 'winFx') return winFxById(it.id).desc;
-  if (it.type === 'rollSound') return songById(it.id)?.desc ?? 'Al tirar los dados no suena ninguna canción.';
-  if (it.type === 'emotePack') return packById(it.id)?.desc ?? '';
-  if (it.type === 'avatar') return 'Aparece en tu perfil, el ranking y las salas.';
-  if (it.type === 'frame') return 'Rodea tu avatar en el perfil y en el ranking.';
-  if (it.type === 'title') return 'Se muestra debajo de tu nombre en el perfil.';
+  if (it.type === 'piece') return t(PREMIUM_PIECES.find((p) => p.id === it.value)?.desc ?? '');
+  if (it.type === 'trail') return t(trailById(it.id)?.desc ?? 'Tu ficha no deja ningún rastro.');
+  if (it.type === 'winFx') return t(winFxById(it.id).desc);
+  if (it.type === 'rollSound') return t(songById(it.id)?.desc ?? 'Al tirar los dados no suena ninguna canción.');
+  if (it.type === 'emotePack') return t(packById(it.id)?.desc ?? '');
+  if (it.type === 'avatar') return t('Aparece en tu perfil, el ranking y las salas.');
+  if (it.type === 'frame') return t('Rodea tu avatar en el perfil y en el ranking.');
+  if (it.type === 'title') return t('Se muestra debajo de tu nombre en el perfil.');
   return '';
 }
 
@@ -36,7 +36,7 @@ export function Thumb({ it }: { it: ShopItem }) {
   if (it.type === 'emotePack') { const pk = packById(it.id); return <span className="flex gap-0.5">{pk?.emotes.slice(0, 3).map(([id, n]) => <EmoteArt key={id} id={id} size={24} title={n} />)}</span>; }
   if (it.type === 'avatar') return <Avatar avatar={it.id} size={42} />;
   if (it.type === 'frame') return <Avatar avatar="av_hat" frame={it.id} size={42} />;
-  if (it.type === 'title') return <span className="display gold-text text-sm leading-tight">{it.value}</span>;
+  if (it.type === 'title') return <span className="display gold-text text-sm leading-tight">{t(it.value ?? '')}</span>;
   return <span className="text-3xl leading-none" aria-hidden>{iconOf(it)}</span>;
 }
 
@@ -51,16 +51,16 @@ export function Preview({ it, hue, animate, effectsOn, sound, piece }: { it: Sho
     return (
       <div className="relative h-48 overflow-hidden rounded-xl" style={{ background: 'linear-gradient(180deg, #0b1020, #131a33)' }}>
         {show ? <WinFxCanvas kind={winFxById(it.id).kind} loop className="absolute inset-0" /> : <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-sm text-white"><span>{t('Tienes los efectos o las animaciones reducidas en Ajustes.')}</span><button className="btn !py-1 text-sm" onClick={() => setForceFx(true)}>{t('Ver la vista previa de todos modos')}</button></div>}
-        <b className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-sm text-white" style={{ textShadow: '0 1px 4px #000' }}>{it.name}</b>
+        <b className="pointer-events-none absolute inset-x-0 bottom-2 text-center text-sm text-white" style={{ textShadow: '0 1px 4px #000' }}>{t(it.name)}</b>
       </div>
     );
   }
-  if (it.type === 'rollSound') return it.id === 'rs_none' ? <div className="flex h-24 items-center justify-center rounded-xl text-sm muted" style={{ background: 'color-mix(in srgb, var(--brand) 8%, transparent)' }}>🔇 {t('Sin canción al tirar')}</div> : <SongPreview id={it.id} sound={sound} label={it.name} />;
+  if (it.type === 'rollSound') return it.id === 'rs_none' ? <div className="flex h-24 items-center justify-center rounded-xl text-sm muted" style={{ background: 'color-mix(in srgb, var(--brand) 8%, transparent)' }}>🔇 {t('Sin canción al tirar')}</div> : <SongPreview id={it.id} sound={sound} label={t(it.name)} />;
   if (it.type === 'emotePack') return <div className="grid grid-cols-4 gap-1.5">{(packById(it.id)?.emotes ?? []).map(([id, name]) => <div key={id} className="flex flex-col items-center gap-1 rounded-lg p-1.5" style={{ background: 'color-mix(in srgb, var(--brand) 8%, transparent)' }}><EmoteArt id={id} size={44} title={name} /><span className="max-w-full truncate text-[10px]">{name}</span></div>)}</div>;
   if (it.type === 'avatar') return <div className="flex h-40 items-center justify-center"><Avatar avatar={it.id} size={110} /></div>;
   if (it.type === 'frame') return <div className="flex h-40 items-center justify-center"><Avatar avatar="av_hat" frame={it.id} size={110} /></div>;
   if (it.type === 'title') return <div className="flex h-40 items-center justify-center"><span className="display gold-text text-3xl">{v}</span></div>;
-  return <div className="flex h-40 items-center justify-center rounded-xl text-sm font-bold" style={{ background: 'linear-gradient(135deg, var(--gold), var(--brand))', color: '#fff' }}>{it.name}</div>;
+  return <div className="flex h-40 items-center justify-center rounded-xl text-sm font-bold" style={{ background: 'linear-gradient(135deg, var(--gold), var(--brand))', color: '#fff' }}>{t(it.name)}</div>;
 }
 
 /** Selector del color de las fichas RGB: arcoíris (cambia sola) o un matiz fijo. Se ve al instante en la vista previa. */

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Config, GameState } from '@engine/index.ts';
 import { GameScene, type EffectsOpts, type SceneStatus, type TokenLook, type ViewPreset } from '../utils/scene3d';
+import { t } from '../lib/i18n';
 
 export interface Board3DProps {
   state: GameState; cfg: Config; rollKey: string; dark: boolean;
@@ -45,10 +46,10 @@ export default function Board3D({ state, cfg, rollKey, dark, room, follow, quali
         onPick: (i) => latest.current.onTile(i),
         onStatus: setStatus,
         onSettled: (k) => latest.current.onSettled(k),
-        onContextLost: () => setError('El navegador interrumpió los gráficos 3D (poca memoria). Usa la vista 2D o pulsa Reintentar.'),
+        onContextLost: () => setError(t('El navegador interrumpió los gráficos 3D (poca memoria). Usa la vista 2D o pulsa Reintentar.')),
       });
     } catch {
-      setError('Este dispositivo o navegador no puede mostrar gráficos 3D (WebGL).'); return;
+      setError(t('Este dispositivo o navegador no puede mostrar gráficos 3D (WebGL).')); return;
     }
     setError(null); setStatus({ loading: 1, failed: [] });
     sceneRef.current = scene;
@@ -76,8 +77,8 @@ export default function Board3D({ state, cfg, rollKey, dark, room, follow, quali
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center" style={{ background: 'var(--bg)' }}>
         <p className="font-semibold">{error}</p>
         <div className="flex gap-2">
-          <button className="btn" onClick={() => setAttempt((n) => n + 1)}>Reintentar</button>
-          <button className="btn btn-brand" onClick={onFallback}>Usar vista 2D</button>
+          <button className="btn" onClick={() => setAttempt((n) => n + 1)}>{t('Reintentar')}</button>
+          <button className="btn btn-brand" onClick={onFallback}>{t('Usar vista 2D')}</button>
         </div>
       </div>
     );
@@ -88,11 +89,9 @@ export default function Board3D({ state, cfg, rollKey, dark, room, follow, quali
       <div ref={mount} className="absolute inset-0 touch-none" />
       {(status.loading > 0 || status.failed.length > 0) && (
         <div className="pointer-events-none absolute left-1/2 top-[7.5rem] flex -translate-x-1/2 flex-col items-center gap-1 text-center text-xs font-semibold" role="status">
-          {status.loading > 0 && <span className="rounded-full px-3 py-1" style={chip}>Cargando modelos 3D…</span>}
+          {status.loading > 0 && <span className="rounded-full px-3 py-1" style={chip}>{t('Cargando modelos 3D…')}</span>}
           {status.failed.length > 0 && (
-            <span className="pointer-events-auto rounded-full px-3 py-1" style={chip}>
-              No se pudo cargar: {status.failed.join(', ')}. Se muestran piezas simples.{' '}
-              <button className="underline" onClick={() => setAttempt((n) => n + 1)}>Reintentar</button>
+            <span className="pointer-events-auto rounded-full px-3 py-1" style={chip}>{t('No se pudo cargar: {v}. Se muestran piezas simples.', { v: status.failed.join(', ') })}{' '}<button className="underline" onClick={() => setAttempt((n) => n + 1)}>{t('Reintentar')}</button>
             </span>
           )}
         </div>

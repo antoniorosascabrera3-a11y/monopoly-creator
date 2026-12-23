@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion';
 import { useEffect, useState } from 'react';
+import { t } from '../lib/i18n';
 
 const PIPS: Record<number, number[]> = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
 
@@ -26,7 +27,7 @@ export function Dice({ dice, rollKey, size = '9cqw' }: { dice: [number, number] 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rollKey]);
   return (
-    <div className="flex gap-[2cqw]" aria-label={dice ? `Dados: ${dice[0]} y ${dice[1]}` : 'Dados'}>
+    <div className="flex gap-[2cqw]" aria-label={dice ? t('Dados: {v} y {v2}', { v: dice[0], v2: dice[1] }) : t('Dados')}>
       {(single ? [shown[0]] : shown).map((n, i) => (
         <motion.div key={i} className="rounded-[18%] bg-white shadow-lg ring-2 ring-[#10202e]" style={{ width: size, height: size }}
           animate={rolling ? { rotate: [0, 120, 240, 360], y: [0, -16, 0, -8, 0] } : { rotate: 0, y: 0 }} transition={{ duration: 0.65 }}>

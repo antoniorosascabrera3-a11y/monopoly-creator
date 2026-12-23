@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useApp } from '../lib/ctx';
+import { fmtNum } from '../lib/i18n';
 
 /* ───────── Dinero flotante ───────── */
 export interface Float { key: string; pid: string; delta: number; x: number; y: number }
@@ -18,7 +19,7 @@ export function MoneyFloats({ floats }: { floats: Float[] }) {
               initial={gain ? { y: 0, scale: 0.4, opacity: 0 } : { y: -6, scale: 1.8, opacity: 0, x: 0 }}
               animate={gain ? { y: -70 - big * 30, scale: [0.4, 1.35, 1], opacity: [0, 1, 1, 0] } : { y: [-6, 0, 36], scale: [1.8, 1, 0.95], opacity: [0, 1, 1, 0], x: [0, -5, 5, -3, 0] }}
               exit={{ opacity: 0 }} transition={{ duration: 1.5, times: [0, 0.2, 0.7, 1] }}>
-              {gain ? '+' : '−'}${Math.abs(f.delta).toLocaleString('es')}
+              {gain ? '+' : '−'}${fmtNum(Math.abs(f.delta))}
               {gain && particles && Array.from({ length: 3 + Math.round(big * 6) }, (_, i) => (
                 <motion.span key={i} className="absolute left-1/2 top-1/2 h-2.5 w-2.5 rounded-full" style={{ background: 'radial-gradient(circle at 35% 30%, #fff6b0, #e0a100)', boxShadow: '0 0 6px #ffd23f' }}
                   initial={{ x: 0, y: 0, opacity: 0 }} animate={{ x: (i - 4) * 12, y: [0, -30 - (i % 3) * 14, 20], opacity: [0, 1, 0] }} transition={{ duration: 1.2, delay: 0.1 + i * 0.04 }} />
@@ -40,7 +41,7 @@ export function CountUp({ value, ms = 800 }: { value: number; ms?: number }) {
     const step = (t: number) => { const k = Math.max(0, Math.min(1, (t - t0) / ms)); const e = 1 - Math.pow(1 - k, 3); const v = Math.round(a + (b - a) * e); setShown(v); from.current = v; if (k < 1) raf.current = requestAnimationFrame(step); };
     raf.current = requestAnimationFrame(step); return () => cancelAnimationFrame(raf.current);
   }, [value, ms]);
-  return <>{shown.toLocaleString('es')}</>;
+  return <>{fmtNum(shown)}</>;
 }
 
 /** Posición (en pantalla) del panel de un jugador, para anclar el número flotante. */

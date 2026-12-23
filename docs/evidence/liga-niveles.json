@@ -1,0 +1,82 @@
+{
+ "meta": {
+  "command": "node scripts/sim/arena.ts --games 1200 --seed 1 --players 4 --board classic --max-turns 60",
+  "date": "22 de diciembre de 2026 a las 7:59 p.m.",
+  "engineHash": "5dc23566e6e8",
+  "commit": "23974b1 + cambios sin confirmar",
+  "players": "4",
+  "board": "classic",
+  "maxTurns": 60,
+  "wallMs": 236056,
+  "errorGames": 0,
+  "errorCodes": {},
+  "levelSource": "motor (en tiempo de ejecución)"
+ },
+ "league": {
+  "games": 1200,
+  "decisive": 1200,
+  "levels": [
+   {
+    "level": "easy",
+    "seats": 1639,
+    "wins": 363,
+    "expectedWins": 409.75,
+    "relWorth": 0.8572508174586363,
+    "relLo": 0.8301678423906458,
+    "relHi": 0.8834723924890932,
+    "eliminated": 0.1549725442342892
+   },
+   {
+    "level": "normal",
+    "seats": 1573,
+    "wins": 370,
+    "expectedWins": 393.25,
+    "relWorth": 1.0093128244870053,
+    "relLo": 0.9738107935461887,
+    "relHi": 1.0447802797289152,
+    "eliminated": 0.12523839796567068
+   },
+   {
+    "level": "hard",
+    "seats": 1588,
+    "wins": 467,
+    "expectedWins": 397,
+    "relWorth": 1.138108839588939,
+    "relLo": 1.100361960315223,
+    "relHi": 1.1781816020150488,
+    "eliminated": 0.09445843828715365
+   }
+  ],
+  "pairs": [
+   {
+    "weaker": "easy",
+    "stronger": "normal",
+    "diff": 0.15206200702836903,
+    "lo": 0.1041036571034537,
+    "hi": 0.2009277415744538,
+    "pNotBetter": 0,
+    "ordered": true
+   },
+   {
+    "weaker": "normal",
+    "stronger": "hard",
+    "diff": 0.12879601510193361,
+    "lo": 0.06055011576028124,
+    "hi": 0.19990009519934104,
+    "pNotBetter": 0,
+    "ordered": true
+   }
+  ],
+  "extremes": {
+   "weaker": "easy",
+   "stronger": "hard",
+   "diff": 0.28085802213030264,
+   "lo": 0.22434642830838103,
+   "hi": 0.3381017291975904,
+   "pNotBetter": 0,
+   "ordered": true
+  },
+  "boot": 2000,
+  "ordered": true
+ }
+}

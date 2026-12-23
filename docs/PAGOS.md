@@ -35,10 +35,10 @@ Mientras no hagas los pasos de abajo, los botones de compra dicen "no disponible
    - Al crearlo, Stripe muestra el **secreto de firma** (`whsec_…`).
 6. **Secretos en Supabase** (PowerShell):
    ```powershell
-   npx supabase secrets set STRIPE_SECRET_KEY=sk_test_XXXX STRIPE_WEBHOOK_SECRET=whsec_XXXX SITE_URL=https://xn--toopoly-vza.online
+   npx supabase secrets set STRIPE_SECRET_KEY=sk_test_XXXX STRIPE_WEBHOOK_SECRET=whsec_XXXX SITE_URL=https://www.xn--toopoly-5za.online
    ```
    `SITE_URL` es la dirección pública del juego **sin barra final** (de aquí salen las páginas a las que Stripe devuelve al jugador; el navegador no puede cambiarla).
-   Si tu dominio con ñ no abre con esa forma, usa la dirección exacta que ves en la barra del navegador (en `https://toñopoly.online` el navegador usa internamente la forma "punycode").
+   `xn--toopoly-5za.online` es la forma interna («punycode») de `toñopoly.online`; el sitio publicado usa la forma con `www` (`https://www.xn--toopoly-5za.online`), que es la que debe ir en `SITE_URL` para que Stripe devuelva al jugador a la dirección canónica (sin pasar por una redirección). **Antes de guardarla, pégala en el navegador: tiene que abrir tu juego.** Si no abre (o usas otro dominio), pon la dirección exacta donde sí abre, por ejemplo la de Vercel (`https://tu-proyecto.vercel.app`): después de pagar, Stripe devuelve al jugador a esa dirección.
 7. **Probar** (modo de prueba): entra con una cuenta con correo, *Tienda → Diamantes*, marca la confirmación y compra un paquete con la tarjeta `4242 4242 4242 4242`,
    cualquier fecha futura y cualquier CVC. Deben aparecer los 💎 y el pago como "Pagado". La tienda muestra el aviso "Modo de prueba" mientras uses `sk_test_`.
    Con la tarjeta `4000 0000 0000 0002` el pago se rechaza (no debe acreditar nada).

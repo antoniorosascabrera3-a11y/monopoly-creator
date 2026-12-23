@@ -1,5 +1,9 @@
 # Estado del proyecto (sin maquillar)
 
+## Bloque 1 de 2.0 — bots (22-dic-2026)
+- Reparados los dos fallos reportados («al añadir bots a veces no pasa nada» y «los bots se congelan»), con causa raíz **medida** en un entorno real (PostgreSQL 17 + PostgREST + Edge Function en Deno) y corrección comprobada en el mismo entorno: ver `docs/BOTS.md`, `docs/evidence/baseline-bots.md` y `docs/evidence/after-bots.md`.
+- Sigue **sin probarse contra tu Supabase real** (no hay acceso desde el entorno de desarrollo): ver «Qué NO se pudo comprobar» en `PRUEBAS.md`.
+
 ## Terminado y probado aquí
 - **Motor de reglas** (`supabase/functions/_shared/engine`): dados, movimiento, Salida, compra, alquileres (doble con grupo, casas, hotel, estaciones, servicios), construcción pareja, venta de casas, hipotecas/deshipoteca (+10 %), subastas, cárcel (dobles, fianza, carta, 3er intento), 11+10 cartas con efectos automáticos, impuestos, deudas, bancarrota, abandono, victoria por último jugador o por límite de rondas, validación de configuración.
 - **Negociación**: intercambio de propiedades, dinero o ambos; el otro jugador acepta o rechaza; se valida de nuevo al aceptar; no se pueden intercambiar propiedades de grupos con casas.
@@ -85,3 +89,13 @@ Migración `20261217000000_admin_roles.sql`: `display_role`/`name_color` protegi
 ## Contenido cosmético masivo · 2026-12-22
 **Hecho y visto aquí:** 36 estelas, 30 sonidos, 25 efectos de victoria y 48 fichas (10 gratis + 26 RGB + 12 normales; ver `PREMIUM_PIECES`), cada ficha revisada en hoja de contacto y en el tablero real (anillo del jugador, entorno del tablero) y en la tienda (filtro RGB/Normal, selector de color solo en las RGB). 384 pruebas, `tsc`, `typecheck:edge` y `npm run build` sin errores.
 **NO verificado:** el audio (nadie lo escuchó), rendimiento en móviles, emoji de Windows en estelas con emoji, ni nada contra el Supabase real. No requiere migraciones: los objetos nuevos de la tienda salen del catálogo; hay que **redesplegar la Edge Function `api`** porque el catálogo (precios/rareza) se valida en el servidor.
+
+## Mapas de Estados Unidos · 2026-12-22
+**Hecho y visto aquí:** 12 mapas nuevos (14 en total) en el tablero 3D y en el 2D, selector con vista previa, chip del mapa en la sala. 101 pruebas del formato y de las cartas, y una partida simulada completa en cada mapa. No requieren migraciones ni cambios en la Edge Function (el servidor valida el tablero con `sanitizeConfig`); sí hay que desplegar el sitio.
+**Límites:** los datos de lugares y cartas son de elaboración propia sin revisión local; el aspecto de los emoji depende del sistema del jugador; no se probó una partida real en línea con dos dispositivos en cada mapa.
+
+## Idiomas · 2026-12-22
+**Hecho y probado aquí (automático):** 6 idiomas (es, en, pt-BR, fr, de, it); 41 pruebas de idiomas, entre ellas partidas simuladas en los 16 tableros que comprueban que cada línea del registro y cada error se traducen en los 5 idiomas. 527 pruebas en total, `tsc`, `typecheck:edge` y `npm run build` sin errores. **Visto en pantalla:** menú, ajustes, sala de espera, crear sala, partida y tienda en alemán y francés, y un barrido de texto de las 14 pantallas de prueba en los 5 idiomas.
+**NO verificado:** la calidad de las traducciones (las redacté yo; ninguna persona nativa las revisó), una partida real con jugadores en idiomas distintos, el aspecto en un teléfono real, la página de pago de Stripe en cada idioma, ni nada contra el Supabase real.
+**Despliegue:** redesplegar la Edge Function `api` (el motor cambió) y desplegar el sitio; sin migraciones. Ver `docs/IDIOMAS.md`.
+**Límites:** los nombres de jugadores, salas y configuraciones guardadas no se traducen; el registro de la partida se guarda en español y cada navegador lo traduce al mostrarlo; los términos legales de las compras los debe redactar el dueño en cada idioma que ofrezca.

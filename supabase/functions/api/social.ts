@@ -1,5 +1,5 @@
 // Amigos, bloqueos, invitaciones, chat/emotes y cola competitiva.
-import { admin, Fail, must, isUuid, rng } from './lib.ts';
+import { admin, dbError, Fail, must, isUuid, rng } from './lib.ts';
 import { createGame, modeConfig, sanitizeConfig, classicConfig, FREE_ITEMS, shopItem, RANK_CONFIG, packOfEmote, ownsEmote } from '../_shared/engine/index.ts';
 import { ensureProfile } from './progress.ts';
 import { cleanText } from './moderation.ts';
@@ -111,10 +111,13 @@ async function queueStatus(uid: string, h: Helpers) {
   const usedTok = new Set<string>(); const favs = await Promise.all(order.map((g) => favoriteToken(g.user_id)));
   const picked = order.map((_, i) => { const f = favs[i]; const t = f && !usedTok.has(f) ? f : (h.TOKENS.find((x) => !usedTok.has(x)) ?? h.TOKENS[i % h.TOKENS.length]); usedTok.add(t); return t; });
   const rows = order.map((g, i) => ({ room_id: room!.id, user_id: g.user_id, name: profs.find((p) => p.id === g.user_id)?.username ?? 'Jugador', token: picked[i], color: h.COLORS[i % h.COLORS.length] }));
-  await admin.from('room_players').insert(rows);
+  // Jugadores + estado inicial + «playing»: si algo falla se deshace todo (sala y reserva en la cola) para que nadie quede atrapado en una sala a medias.
+  const undo = async () => { await admin.from('mm_queue').update({ matched_room: null }).eq('matched_room', room!.id); await admin.from('rooms').delete().eq('id', room!.id); };
+  const insPlayers = await admin.from('room_players').insert(rows);
+  if (insPlayers.error) { await undo(); throw await dbError('queue', insPlayers.error, 'No se pudo crear la sala clasificatoria', { roomId: room!.id, userId: uid }); }
   const state = createGame(rows.map((r) => ({ id: r.user_id, name: r.name, token: r.token, color: r.color })), cfg, rng, Date.now());
-  await admin.from('game_states').insert({ room_id: room!.id, state, version: 0 });
-  await admin.from('rooms').update({ status: 'playing' }).eq('id', room!.id);
+  const started = await admin.rpc('room_start', { p_room: room!.id, p_host: group[0].user_id, p_expected: null, p_state: state, p_due_ms: state.timer?.deadline ?? null });
+  if (started.error || !(started.data as { ok?: boolean } | null)?.ok) { await undo(); throw await dbError('queue', started.error ?? { message: `room_start: ${JSON.stringify(started.data)}` }, 'No se pudo iniciar la sala clasificatoria', { roomId: room!.id, userId: uid }); }
   await admin.from('mm_queue').delete().eq('user_id', uid);
   return { status: 'matched', roomId: room!.id, code: room!.code, players: rows.length, minRating: RANK_CONFIG.startRating };
 }

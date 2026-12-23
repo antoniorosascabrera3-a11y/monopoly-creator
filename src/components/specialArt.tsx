@@ -1,23 +1,24 @@
 import type { ReactNode } from 'react';
 import { SPECIALS, type SpecialId } from '@engine/index.ts';
+import { t, T } from '../lib/i18n';
 
 /** Identidad visual propia de cada carta especial (ilustraciones originales en SVG). */
 export const SPECIAL_THEME: Record<SpecialId, { a: string; b: string; ink: string; glow: string; tag: string }> = {
-  potOfGold: { a: '#fbe38a', b: '#b8830b', ink: '#3a2600', glow: '#f7c948', tag: 'Economía' },
-  deathNote: { a: '#2a1735', b: '#07030b', ink: '#f3d9e6', glow: '#c1121f', tag: 'Ataque' },
-  bazooka: { a: '#ff9a3c', b: '#8a1c0b', ink: '#fff3e3', glow: '#ff5a1f', tag: 'Ataque' },
-  antidado: { a: '#4fd1c5', b: '#0d4f63', ink: '#eafffd', glow: '#2dd4bf', tag: 'Movimiento' },
-  pasoDoble: { a: '#8b5cf6', b: '#1e1b6e', ink: '#f1eaff', glow: '#a78bfa', tag: 'Movimiento' },
-  swap: { a: '#34d399', b: '#064e3b', ink: '#ecfff6', glow: '#34d399', tag: 'Movimiento' },
-  freeze: { a: '#bae6fd', b: '#0c4a6e', ink: '#062a40', glow: '#7dd3fc', tag: 'Ataque' },
-  audit: { a: '#fde68a', b: '#78350f', ink: '#2c1a05', glow: '#fbbf24', tag: 'Información' },
-  smartInvest: { a: '#86efac', b: '#14532d', ink: '#f0fff4', glow: '#4ade80', tag: 'Economía' },
-  repair: { a: '#fdba74', b: '#7c2d12', ink: '#fff5ea', glow: '#fb923c', tag: 'Defensa' },
-  mirror: { a: '#e5e7eb', b: '#334155', ink: '#0f172a', glow: '#cbd5e1', tag: 'Defensa' },
-  precisionDie: { a: '#fca5a5', b: '#7f1d1d', ink: '#fff1f1', glow: '#f87171', tag: 'Movimiento' },
-  emergencyBank: { a: '#fcd34d', b: '#1f2937', ink: '#fff8e1', glow: '#f59e0b', tag: 'Economía' },
-  luckSteal: { a: '#c4b5fd', b: '#312e81', ink: '#f5f0ff', glow: '#a78bfa', tag: 'Ataque' },
-  lastChance: { a: '#fecdd3', b: '#9f1239', ink: '#fff0f3', glow: '#fb7185', tag: 'Defensa' },
+  potOfGold: { a: '#fbe38a', b: '#b8830b', ink: '#3a2600', glow: '#f7c948', tag: T('Economía') },
+  deathNote: { a: '#2a1735', b: '#07030b', ink: '#f3d9e6', glow: '#c1121f', tag: T('Ataque') },
+  bazooka: { a: '#ff9a3c', b: '#8a1c0b', ink: '#fff3e3', glow: '#ff5a1f', tag: T('Ataque') },
+  antidado: { a: '#4fd1c5', b: '#0d4f63', ink: '#eafffd', glow: '#2dd4bf', tag: T('Movimiento') },
+  pasoDoble: { a: '#8b5cf6', b: '#1e1b6e', ink: '#f1eaff', glow: '#a78bfa', tag: T('Movimiento') },
+  swap: { a: '#34d399', b: '#064e3b', ink: '#ecfff6', glow: '#34d399', tag: T('Movimiento') },
+  freeze: { a: '#bae6fd', b: '#0c4a6e', ink: '#062a40', glow: '#7dd3fc', tag: T('Ataque') },
+  audit: { a: '#fde68a', b: '#78350f', ink: '#2c1a05', glow: '#fbbf24', tag: T('Información') },
+  smartInvest: { a: '#86efac', b: '#14532d', ink: '#f0fff4', glow: '#4ade80', tag: T('Economía') },
+  repair: { a: '#fdba74', b: '#7c2d12', ink: '#fff5ea', glow: '#fb923c', tag: T('Defensa') },
+  mirror: { a: '#e5e7eb', b: '#334155', ink: '#0f172a', glow: '#cbd5e1', tag: T('Defensa') },
+  precisionDie: { a: '#fca5a5', b: '#7f1d1d', ink: '#fff1f1', glow: '#f87171', tag: T('Movimiento') },
+  emergencyBank: { a: '#fcd34d', b: '#1f2937', ink: '#fff8e1', glow: '#f59e0b', tag: T('Economía') },
+  luckSteal: { a: '#c4b5fd', b: '#312e81', ink: '#f5f0ff', glow: '#a78bfa', tag: T('Ataque') },
+  lastChance: { a: '#fecdd3', b: '#9f1239', ink: '#fff0f3', glow: '#fb7185', tag: T('Defensa') },
 };
 
 const Pip = ({ x, y, r = 5 }: { x: number; y: number; r?: number }) => <circle cx={x} cy={y} r={r} fill="#10202e" />;
@@ -74,7 +75,7 @@ const ART: Record<SpecialId, ReactNode> = {
 export function SpecialArt({ id, className = '' }: { id: SpecialId; className?: string }) {
   const th = SPECIAL_THEME[id];
   return (
-    <svg viewBox="0 0 200 140" className={className} role="img" aria-label={SPECIALS[id].name}>
+    <svg viewBox="0 0 200 140" className={className} role="img" aria-label={t(SPECIALS[id].name)}>
       <defs><linearGradient id={`bg-${id}`} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor={th.a} /><stop offset="1" stopColor={th.b} /></linearGradient></defs>
       <rect width="200" height="140" fill={`url(#bg-${id})`} />
       <circle cx="30" cy="20" r="46" fill="#fff" opacity="0.08" />
@@ -91,19 +92,19 @@ export function SpecialCardFace({ id, compact = false, children }: { id: Special
     <div className="relative flex gap-3 overflow-hidden rounded-2xl p-2.5 text-left" style={frame}>
       <div className="w-28 shrink-0 self-start overflow-hidden rounded-xl ring-2" style={{ ['--tw-ring-color' as string]: `${th.glow}aa` }}><SpecialArt id={id} className="block w-full" /></div>
       <div className="min-w-0 flex-1">
-        <div className="text-[9px] font-bold uppercase tracking-[0.16em]" style={{ opacity: 0.8 }}>{th.tag}</div>
-        <h3 className="display text-lg leading-tight">{info.name}</h3>
-        <p className="mb-2 text-[11.5px] font-semibold leading-snug">{info.text}</p>
+        <div className="text-[9px] font-bold uppercase tracking-[0.16em]" style={{ opacity: 0.8 }}>{t(th.tag)}</div>
+        <h3 className="display text-lg leading-tight">{t(info.name)}</h3>
+        <p className="mb-2 text-[11.5px] font-semibold leading-snug">{t(info.text)}</p>
         {children}
       </div>
     </div>
   );
   return (
     <div className="relative overflow-hidden rounded-2xl text-left" style={{ ...frame, width: 'min(86vw, 300px)' }}>
-      <div className="flex items-center justify-between px-3 pt-2 text-[10px] font-bold uppercase tracking-[0.16em]" style={{ opacity: 0.85 }}><span>Cofre de Comunidad</span><span>{th.tag}</span></div>
-      <h3 className="display px-3 pt-0.5" style={{ fontSize: '1.55rem', lineHeight: 1.1 }}>{info.name}</h3>
+      <div className="flex items-center justify-between px-3 pt-2 text-[10px] font-bold uppercase tracking-[0.16em]" style={{ opacity: 0.85 }}><span>{t('Cofre de Comunidad')}</span><span>{t(th.tag)}</span></div>
+      <h3 className="display px-3 pt-0.5" style={{ fontSize: '1.55rem', lineHeight: 1.1 }}>{t(info.name)}</h3>
       <div className="mx-3 mt-2 overflow-hidden rounded-xl ring-2" style={{ ['--tw-ring-color' as string]: `${th.glow}aa` }}><SpecialArt id={id} className="block w-full" /></div>
-      <p className="px-3 pb-3 pt-2 text-[0.86rem] font-semibold leading-snug">{info.text}</p>
+      <p className="px-3 pb-3 pt-2 text-[0.86rem] font-semibold leading-snug">{t(info.text)}</p>
       {children && <div className="px-3 pb-3">{children}</div>}
     </div>
   );

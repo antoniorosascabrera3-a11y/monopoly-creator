@@ -9,6 +9,7 @@ import { ParticleField, type HueMode, type TrailShape } from '../utils/fx3d';
 import { TILE } from '../utils/board3dLayout';
 import { playSong, prepareSong, songData, songProgress, stopSong } from '../lib/songs/player';
 import { getSongVolume } from '../lib/songPrefs';
+import { t } from '../lib/i18n';
 
 /** Escenario mínimo con la misma luz que el tablero. Devuelve null si el dispositivo no puede dibujar en 3D. */
 function makeStage(el: HTMLElement) {
@@ -65,13 +66,13 @@ export function PiecePreview({ piece, hue, animate = true }: { piece: PremiumPie
     return () => { st.scene.remove(p.root); p.dispose(); pc.current = null; };
   }, [st, piece]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { pc.current?.setAnimated(animate); }, [animate]);
-  const kick = useLoop(st, animate, (t, dt) => { const p = pc.current; if (!p) return; if (animate && !spin.current.drag) spin.current.yaw += dt * 0.7; p.root.rotation.y = spin.current.yaw; p.update(t, dt); });
+  const kick = useLoop(st, animate, (tl, dt) => { const p = pc.current; if (!p) return; if (animate && !spin.current.drag) spin.current.yaw += dt * 0.7; p.root.rotation.y = spin.current.yaw; p.update(tl, dt); });
   useEffect(() => { pc.current?.setLook(hue); kick(); }, [hue]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { kick(); }, [piece, animate]); // eslint-disable-line react-hooks/exhaustive-deps
   const down = (e: React.PointerEvent) => { spin.current.drag = true; spin.current.x = e.clientX; (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); };
   const move = (e: React.PointerEvent) => { const s = spin.current; if (!s.drag) return; s.yaw += (e.clientX - s.x) * 0.012; s.x = e.clientX; kick(); };
   const up = () => { spin.current.drag = false; };
-  return <div ref={host} className="h-48 w-full cursor-grab touch-none rounded-xl" style={{ background: 'radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--gold) 22%, transparent), transparent 72%)' }} aria-label="Vista previa 3D de la ficha" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>{fail && <p className="muted p-4 text-sm">La vista 3D no está disponible en este dispositivo.</p>}</div>;
+  return <div ref={host} className="h-48 w-full cursor-grab touch-none rounded-xl" style={{ background: 'radial-gradient(circle at 50% 45%, color-mix(in srgb, var(--gold) 22%, transparent), transparent 72%)' }} aria-label={t('Vista previa 3D de la ficha')} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>{fail && <p className="muted p-4 text-sm">{t('La vista 3D no está disponible en este dispositivo.')}</p>}</div>;
 }
 
 /** Una ficha avanza por unas casillas dejando la estela elegida; se repite sin parar. */
@@ -82,16 +83,16 @@ export function TrailPreview({ kind, animate = true, piece, hue }: { kind: Trail
   useEffect(() => { const el = host.current; if (!el) return; const s = makeStage(el); if (!s) { setFail(true); return; } setSt(s); return () => { s.dispose(); setSt(null); }; }, []);
   const HOP = TILE; const X0 = -1.5 * HOP; const END = X0 + 3 * HOP; const RUN = 0.9, PERIOD = 3.4;
   // un paso de la simulación: la ficha avanza 3 casillas (con saltito), deja la estela, llega con una ráfaga y vuelve a empezar
-  const step = (t: number, dt: number) => {
+  const step = (tl: number, dt: number) => {
     const s = sim.current; if (!s || !st) return;
     s.field.setScale(st.renderer.getDrawingBufferSize(new THREE.Vector2()).y, st.cam.fov);
     if (!animate) return; // sin animaciones: se muestra el cuadro ya calculado
-    const p = t % PERIOD, cyc = Math.floor(t / PERIOD);
+    const p = tl % PERIOD, cyc = Math.floor(tl / PERIOD);
     const x1 = p < RUN ? X0 + (p / RUN) * 3 * HOP : END; const lift = p < RUN ? Math.sin(Math.PI * (((x1 - X0) % HOP) / HOP)) * 14 : 0;
     if (s.phase !== cyc) { s.phase = cyc; s.x = x1; s.field.forget('p'); } // otra vuelta: la ficha reaparece en la primera casilla sin dejar rastro del salto
-    const moved = Math.abs(x1 - s.x); if (p < RUN && moved > 0) s.field.move('p', x1, 7 + lift * 0.6, 0, moved, t * 0.11);
-    if (s.x < END - 0.01 && x1 >= END - 0.01) s.field.land(x1, 6, 0, t * 0.11);
-    s.x = x1; s.piece.root.position.set(x1, lift, 0); s.piece.update(t, dt); s.field.update(dt, 1);
+    const moved = Math.abs(x1 - s.x); if (p < RUN && moved > 0) s.field.move('p', x1, 7 + lift * 0.6, 0, moved, tl * 0.11);
+    if (s.x < END - 0.01 && x1 >= END - 0.01) s.field.land(x1, 6, 0, tl * 0.11);
+    s.x = x1; s.piece.root.position.set(x1, lift, 0); s.piece.update(tl, dt); s.field.update(dt, 1);
   };
   useEffect(() => {
     if (!st) return;
@@ -111,12 +112,12 @@ export function TrailPreview({ kind, animate = true, piece, hue }: { kind: Trail
   }, [st, kind, animate, pieceId, look]); // eslint-disable-line react-hooks/exhaustive-deps
   const kick = useLoop(st, animate, step);
   useEffect(() => { kick(); }, [kind, animate, st]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={host} className="h-48 w-full rounded-xl" style={{ background: 'linear-gradient(180deg, #1c2733, #243b32)' }} aria-label="Vista previa de la estela">{fail && <p className="muted p-4 text-sm">La vista 3D no está disponible en este dispositivo.</p>}</div>;
+  return <div ref={host} className="h-48 w-full rounded-xl" style={{ background: 'linear-gradient(180deg, #1c2733, #243b32)' }} aria-label={t('Vista previa de la estela')}>{fail && <p className="muted p-4 text-sm">{t('La vista 3D no está disponible en este dispositivo.')}</p>}</div>;
 }
 
 /** Reproductor de una canción: genera el audio, dibuja su onda real y muestra el avance. */
 export function SongPreview({ id, sound, label }: { id: string; sound: boolean; label: string }) {
-  const cv = useRef<HTMLCanvasElement>(null); const [ready, setReady] = useState(() => !!songData(id)); const [playing, setPlaying] = useState(false); const [failed, setFailed] = useState(false); const [t, setT] = useState(0);
+  const cv = useRef<HTMLCanvasElement>(null); const [ready, setReady] = useState(() => !!songData(id)); const [playing, setPlaying] = useState(false); const [failed, setFailed] = useState(false); const [tl, setT] = useState(0);
   useEffect(() => { let off = false; setReady(!!songData(id)); setFailed(false); prepareSong(id).then((d) => { if (off) return; if (d) setReady(true); else setFailed(true); }); return () => { off = true; }; }, [id]);
   // al cambiar de canción o salir de la tienda, deja de sonar la vista previa
   useEffect(() => () => { if (songProgress()?.id === id) stopSong(0.1); }, [id]);
@@ -132,9 +133,9 @@ export function SongPreview({ id, sound, label }: { id: string; sound: boolean; 
   const toggle = async () => { if (playing) { stopSong(); setPlaying(false); setT(0); return; } setFailed(false); const ok = await playSong(id, Math.max(0.5, getSongVolume())); if (ok) setPlaying(true); else setFailed(true); };
   return (
     <div className="space-y-2 rounded-xl p-3" style={{ background: 'color-mix(in srgb, var(--brand) 10%, var(--panel, #0000))' }}>
-      <div className="relative h-16"><canvas ref={cv} className="h-full w-full" aria-hidden />{ready && <span className="absolute inset-y-0 w-0.5 bg-white/80 mix-blend-difference" style={{ left: `${t * 100}%` }} aria-hidden />}{!ready && !failed && <span className="muted absolute inset-0 flex items-center justify-center text-xs">Generando la canción…</span>}{failed && <span className="absolute inset-0 flex items-center justify-center text-xs">No se pudo reproducir en este dispositivo</span>}</div>
-      <button className="btn btn-brand w-full" disabled={!ready} onClick={toggle} aria-label={`${playing ? 'Detener' : 'Escuchar'} ${label}`}>{playing ? <><Square size={14} />Detener</> : <><Play size={14} />Escuchar</>}</button>
-      {!sound && <p className="muted text-xs">Tienes los sonidos apagados en la partida; esta vista previa sí suena.</p>}
+      <div className="relative h-16"><canvas ref={cv} className="h-full w-full" aria-hidden />{ready && <span className="absolute inset-y-0 w-0.5 bg-white/80 mix-blend-difference" style={{ left: `${tl * 100}%` }} aria-hidden />}{!ready && !failed && <span className="muted absolute inset-0 flex items-center justify-center text-xs">{t('Generando la canción…')}</span>}{failed && <span className="absolute inset-0 flex items-center justify-center text-xs">{t('No se pudo reproducir en este dispositivo')}</span>}</div>
+      <button className="btn btn-brand w-full" disabled={!ready} onClick={toggle} aria-label={`${playing ? t('Detener') : t('Escuchar')} ${label}`}>{playing ? <><Square size={14} />{t('Detener')}</> : <><Play size={14} />{t('Escuchar')}</>}</button>
+      {!sound && <p className="muted text-xs">{t('Tienes los sonidos apagados en la partida; esta vista previa sí suena.')}</p>}
     </div>
   );
 }

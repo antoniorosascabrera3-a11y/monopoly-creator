@@ -5,6 +5,7 @@ import { SPECIALS, SPECIAL_CONFIG, specialBlock, type Action, type Config, type 
 import { SpecialArt, SpecialCardFace, SPECIAL_THEME } from './specialArt';
 import { Modal, TokenIcon } from './ui';
 import { useApp } from '../lib/ctx';
+import { t, T, tServer, displayName } from '../lib/i18n';
 
 export const SPECIAL_ICON: Record<SpecialId, typeof Coins> = { potOfGold: Coins, deathNote: BookX, bazooka: Bomb, antidado: Undo2, pasoDoble: ChevronsRight, swap: ArrowLeftRight, freeze: Snowflake, audit: Search, smartInvest: TrendingUp, repair: Hammer, mirror: FlipHorizontal2, precisionDie: Target, emergencyBank: Landmark, luckSteal: HandCoins, lastChance: HeartPulse };
 /** Cartas que piden elegir un rival (y cuántos). */
@@ -35,8 +36,8 @@ function DeckArt({ spin }: { spin: boolean }) {
   );
 }
 const DECK_THEME = {
-  chest: { a: '#f6e7b8', b: '#c9962f', ink: '#3a2a00', glow: '#f0b429', label: 'Cofre de Comunidad', mark: '✦' },
-  chance: { a: '#ffd8a8', b: '#e8590c', ink: '#3b0764', glow: '#f97316', label: 'Suerte', mark: '?' },
+  chest: { a: '#f6e7b8', b: '#c9962f', ink: '#3a2a00', glow: '#f0b429', label: T('Cofre de Comunidad'), mark: '✦' },
+  chance: { a: '#ffd8a8', b: '#e8590c', ink: '#3b0764', glow: '#f97316', label: T('Suerte'), mark: '?' },
 } as const;
 /** Carta tradicional con marco decorativo; cada mazo tiene su propio diseño. */
 function TraditionalCard({ deck, text }: { deck: 'chance' | 'chest'; text: string }) {
@@ -47,7 +48,7 @@ function TraditionalCard({ deck, text }: { deck: 'chance' | 'chest'; text: strin
         <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-[0.2em]"><span>{th.mark}</span><span>{th.label}</span><span>{th.mark}</span></div>
         <div className="my-4 flex justify-center">{deck === 'chest' ? <Layers size={54} strokeWidth={1.8} /> : <span className="display text-7xl leading-none">?</span>}</div>
         <p className="display text-xl leading-snug">{text}</p>
-        <div className="mt-3 text-[11px] font-bold uppercase tracking-widest opacity-70">{deck === 'chest' ? 'Se aplica ahora' : 'El destino decide'}</div>
+        <div className="mt-3 text-[11px] font-bold uppercase tracking-widest opacity-70">{deck === 'chest' ? t('Se aplica ahora') : t('El destino decide')}</div>
       </div>
       <motion.div className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 skew-x-[-18deg]" style={{ background: 'linear-gradient(90deg, transparent, #ffffff66, transparent)' }} initial={{ x: 0 }} animate={{ x: '420%' }} transition={{ duration: 1.3, delay: 0.7 }} />
     </div>
@@ -92,10 +93,10 @@ export function CardReveal({ fx, state, onClose, onRevealed, seconds = 4 }: { fx
   return (
     <AnimatePresence>
       {fx && (
-        <motion.div key={fx.id} className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden p-4" style={{ background: 'radial-gradient(circle at 50% 50%, #000000aa, #000000dd)' }} initial={{ opacity: 0 }} animate={{ opacity: leaving ? 0 : 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6 }} role="dialog" aria-label="Carta obtenida">
+        <motion.div key={fx.id} className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden p-4" style={{ background: 'radial-gradient(circle at 50% 50%, #000000aa, #000000dd)' }} initial={{ opacity: 0 }} animate={{ opacity: leaving ? 0 : 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6 }} role="dialog" aria-label={t('Carta obtenida')}>
           {stage >= 1 && sp && <div className="pointer-events-none absolute inset-0"><ThemeFx id={sp} /></div>}
           <div className="relative flex flex-col items-center gap-3">
-            <div className="text-center text-sm font-extrabold uppercase tracking-widest text-white drop-shadow">{who ? `${who.name} saca una carta` : 'Carta'} · {DECK_THEME[deck].label}</div>
+            <div className="text-center text-sm font-extrabold uppercase tracking-widest text-white drop-shadow">{who ? t('{name} saca una carta', { name: displayName(who.name) }) : t('Carta')} · {t(DECK_THEME[deck].label)}</div>
             <div className="relative flex min-h-[330px] items-center justify-center">
               <AnimatePresence mode="wait">
                 {stage < 2 ? (
@@ -109,8 +110,8 @@ export function CardReveal({ fx, state, onClose, onRevealed, seconds = 4 }: { fx
                 )}
               </AnimatePresence>
             </div>
-            {stage >= 2 && <motion.div className="max-w-sm text-center text-sm font-semibold text-white" initial={{ opacity: 0 }} animate={{ opacity: leaving ? 0 : 1 }} transition={{ delay: 0.4 }}>{info ? (mine ? `${info.short}. Queda guardada en “Mis cartas”.` : `${info.short}. La guarda ${who?.name ?? 'otro jugador'}.`) : (mine ? 'El efecto se aplica de inmediato.' : `La carta es de ${who?.name ?? 'otro jugador'}: el efecto ya se aplicó.`)}</motion.div>}
-            <button className="btn btn-gold" style={{ visibility: stage >= 2 ? 'visible' : 'hidden' }} onClick={() => { setLeaving(true); setTimeout(onClose, 600); }}>Continuar</button>
+            {stage >= 2 && <motion.div className="max-w-sm text-center text-sm font-semibold text-white" initial={{ opacity: 0 }} animate={{ opacity: leaving ? 0 : 1 }} transition={{ delay: 0.4 }}>{info ? (mine ? t('{short}. Queda guardada en “Mis cartas”.', { short: t(info.short) }) : t('{short}. La guarda {v}.', { short: t(info.short), v: who?.name ?? t('otro jugador') })) : (mine ? t('El efecto se aplica de inmediato.') : t('La carta es de {v}: el efecto ya se aplicó.', { v: who?.name ?? t('otro jugador') }))}</motion.div>}
+            <button className="btn btn-gold" style={{ visibility: stage >= 2 ? 'visible' : 'hidden' }} onClick={() => { setLeaving(true); setTimeout(onClose, 600); }}>{t('Continuar')}</button>
           </div>
         </motion.div>
       )}
@@ -123,9 +124,10 @@ export function CardReveal({ fx, state, onClose, onRevealed, seconds = 4 }: { fx
  * para no ponerla encima de la jugada de otro. Siempre dice quién la sacó. Se cierra solo.
  */
 export function CardNotice({ fx, state, onClose, ms = 4500 }: { fx: Extract<Fx, { kind: 'draw' }> | null; state: GameState; onClose: () => void; ms?: number }) {
-  useEffect(() => { if (!fx) return; const t = setTimeout(onClose, ms); return () => clearTimeout(t); // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!fx) return; const tl = setTimeout(onClose, ms); return () => clearTimeout(tl); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fx?.id]);
-  const who = fx ? state.players.find((p) => p.id === fx.player)?.name ?? 'Un jugador' : '';
+  const whoName = fx ? state.players.find((p) => p.id === fx.player)?.name : undefined;
+  const who = fx ? (whoName ? displayName(whoName) : t('Un jugador')) : '';
   const th = fx ? DECK_THEME[fx.deck] : null; const info = fx?.special ? SPECIALS[fx.special] : null;
   return (
     <AnimatePresence>
@@ -134,8 +136,8 @@ export function CardNotice({ fx, state, onClose, ms = 4500 }: { fx: Extract<Fx, 
           style={{ background: `linear-gradient(160deg, ${th.a}, ${th.b})`, color: th.ink, boxShadow: `0 0 0 2px #0007, 0 0 0 4px ${th.glow}99, 0 10px 30px #0006` }}
           initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: -20, opacity: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 24 }}>
           <div className="rounded-xl border border-dashed px-3 py-2" style={{ borderColor: `${th.ink}88` }}>
-            <div className="text-[11px] font-extrabold uppercase tracking-widest">{who} sacó una carta · {th.label}</div>
-            <div className="display mt-0.5 text-base leading-snug">{info ? info.name : fx.text}</div>
+            <div className="text-[11px] font-extrabold uppercase tracking-widest">{t('{who} sacó una carta · {label}', { who, label: t(th.label) })}</div>
+            <div className="display mt-0.5 text-base leading-snug">{info ? t(info.name) : tServer(fx.text ?? '')}</div>
           </div>
         </motion.button>
       )}
@@ -145,11 +147,11 @@ export function CardNotice({ fx, state, onClose, ms = 4500 }: { fx: Extract<Fx, 
 
 export function ActivationFx({ fx, state, reduce }: { fx: Extract<Fx, { kind: 'use' }> | null; state: GameState; reduce?: boolean }) {
   const [shown, setShown] = useState<typeof fx>(null);
-  useEffect(() => { if (!fx) return; setShown(fx); const t = setTimeout(() => setShown(null), reduce ? 1600 : 3000); return () => clearTimeout(t); }, [fx, reduce]);
+  useEffect(() => { if (!fx) return; setShown(fx); const tl = setTimeout(() => setShown(null), reduce ? 1600 : 3000); return () => clearTimeout(tl); }, [fx, reduce]);
   const coins = useMemo(() => Array.from({ length: 26 }, (_, i) => ({ x: (i * 37) % 100, d: 0.9 + ((i * 13) % 10) / 10, delay: ((i * 7) % 10) / 14 })), []);
   const th = shown ? SPECIAL_THEME[shown.special] : null; const Icon = shown ? SPECIAL_ICON[shown.special] : null;
-  const names = (ids: string[]) => ids.map((id) => state.players.find((p) => p.id === id)?.name ?? '').join(' y ');
-  const by = state.players.find((p) => p.id === shown?.player)?.name;
+  const names = (ids: string[]) => ids.map((id) => displayName(state.players.find((p) => p.id === id)?.name ?? '')).join(t(' y '));
+  const byRaw = state.players.find((p) => p.id === shown?.player)?.name; const by = byRaw ? displayName(byRaw) : byRaw;
   return (
     <AnimatePresence>
       {shown && th && Icon && (
@@ -164,8 +166,8 @@ export function ActivationFx({ fx, state, reduce }: { fx: Extract<Fx, { kind: 'u
           {shown.special === 'pasoDoble' && Array.from({ length: 10 }, (_, i) => <motion.div key={i} className="absolute h-1 rounded-full" style={{ top: `${8 + i * 9}%`, width: 160 + (i % 3) * 120, background: `linear-gradient(90deg, transparent, ${th.glow})` }} initial={{ x: '-40vw', opacity: 0 }} animate={{ x: '120vw', opacity: [0, 1, 0] }} transition={{ duration: 0.9, delay: i * 0.05 }} />)}
           <motion.div className="absolute inset-x-0 top-[22%] flex flex-col items-center gap-1 text-center" initial={{ y: 20, opacity: 0, scale: 0.8 }} animate={{ y: 0, opacity: [0, 1, 1, 0], scale: 1 }} transition={{ duration: reduce ? 1.6 : 3, times: [0, 0.12, 0.8, 1] }}>
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl" style={{ background: `linear-gradient(160deg, ${th.a}, ${th.b})`, color: th.ink, boxShadow: `0 0 40px ${th.glow}` }}><Icon size={34} /></div>
-            <div className="display text-3xl text-white drop-shadow-[0_2px_8px_rgba(0,0,0,.8)]">{SPECIALS[shown.special].name}</div>
-            <div className="rounded-full bg-black/60 px-3 py-1 text-sm font-bold text-white">{by}{shown.targets.length ? ` → ${names(shown.targets)}` : ''}{shown.lost ? ` · −$${shown.lost}` : ''}{shown.tiles?.length ? ` · ${shown.tiles.length} casa${shown.tiles.length > 1 ? 's' : ''} destruida${shown.tiles.length > 1 ? 's' : ''}` : ''}</div>
+            <div className="display text-3xl text-white drop-shadow-[0_2px_8px_rgba(0,0,0,.8)]">{t(SPECIALS[shown.special].name)}</div>
+            <div className="rounded-full bg-black/60 px-3 py-1 text-sm font-bold text-white">{by}{shown.targets.length ? ` → ${names(shown.targets)}` : ''}{shown.lost ? ` · −$${shown.lost}` : ''}{shown.tiles?.length ? (shown.tiles.length > 1 ? t(' · {n} casas destruidas', { n: shown.tiles.length }) : t(' · {n} casa destruida', { n: shown.tiles.length })) : ''}</div>
           </motion.div>
         </motion.div>
       )}
@@ -174,9 +176,9 @@ export function ActivationFx({ fx, state, reduce }: { fx: Extract<Fx, { kind: 'u
 }
 
 const CHOICES = [
-  { id: 'rent', label: 'Pagará el doble de alquiler', sub: 'La próxima vez que deba pagar renta' },
-  { id: 'jail', label: 'Directo a la cárcel', sub: 'Pierde su posición actual' },
-  { id: 'money', label: `Pierde el ${SPECIAL_CONFIG.deathNote.moneyLossPct} % de su dinero`, sub: 'Del dinero disponible ahora' },
+  { id: 'rent', label: T('Pagará el doble de alquiler'), sub: T('La próxima vez que deba pagar renta') },
+  { id: 'jail', label: T('Directo a la cárcel'), sub: T('Pierde su posición actual') },
+  { id: 'money', label: T('Pierde el {pct} % de su dinero'), sub: T('Del dinero disponible ahora') },
 ] as const;
 
 /** Panel “Mis cartas”: inventario, descripciones, motivo si no se puede usar y selección de objetivos. */
@@ -198,22 +200,22 @@ export function MyCards({ open, onClose, state, cfg, uid, busy, onUse }: { open:
   };
   const max = (pick && RIVAL_PICK[pick]) || 1;
   const lost = (state.destroyed?.[uid] ?? []).filter((v, i, a) => a.indexOf(v) === i);
-  const toggle = (id: string) => setTargets((t) => (t.includes(id) ? t.filter((x) => x !== id) : max === 1 ? [id] : t.length < max ? [...t, id] : t));
+  const toggle = (id: string) => setTargets((tl) => (tl.includes(id) ? tl.filter((x) => x !== id) : max === 1 ? [id] : tl.length < max ? [...tl, id] : tl));
   return (
     <>
-      <Modal open={open && !pick} onClose={onClose} title="Mis cartas">
+      <Modal open={open && !pick} onClose={onClose} title={t('Mis cartas')}>
         {me && (me.potLeft > 0 || me.rollMod || me.doubleRent || me.mirror || me.loan || (me.investLeft ?? 0) > 0 || me.frozen) && (
           <div className="mb-3 flex flex-wrap gap-1.5 text-xs font-bold">
-            {me.potLeft > 0 && <span className="chip chip-gold">Pot of Gold activo · {me.potLeft} turno{me.potLeft > 1 ? 's' : ''}</span>}
-            {me.rollMod && <span className="chip chip-gold">{me.rollMod === 'anti' ? 'Antidado' : me.rollMod === 'precise' ? `Dado de precisión (${me.rollValue})` : 'Paso Doble'} listo para el próximo lanzamiento</span>}
-            {me.mirror && <span className="chip chip-gold">Espejo activo</span>}
-            {(me.investLeft ?? 0) > 0 && <span className="chip chip-gold">Inversión inteligente · {me.investLeft} turno(s)</span>}
-            {me.loan && <span className="chip chip-bad">Préstamo: devuelves ${me.loan.amount} en {me.loan.left} turno(s)</span>}
-            {me.frozen && <span className="chip chip-bad">{me.frozen === 'active' ? 'Congelado: sin cartas este turno' : 'Congelado en tu próximo turno'}</span>}
-            {me.doubleRent && <span className="chip chip-bad">Death Note: tu próximo alquiler será doble</span>}
+            {me.potLeft > 0 && <span className="chip chip-gold">{me.potLeft > 1 ? t('Pot of Gold activo · {potLeft} turnos', { potLeft: me.potLeft }) : t('Pot of Gold activo · {potLeft} turno', { potLeft: me.potLeft })}</span>}
+            {me.rollMod && <span className="chip chip-gold">{t('{v} listo para el próximo lanzamiento', { v: me.rollMod === 'anti' ? t('Antidado') : me.rollMod === 'precise' ? t('Dado de precisión ({rollValue})', { rollValue: me.rollValue }) : t('Paso Doble') })}</span>}
+            {me.mirror && <span className="chip chip-gold">{t('Espejo activo')}</span>}
+            {(me.investLeft ?? 0) > 0 && <span className="chip chip-gold">{t('Inversión inteligente · {investLeft} turno(s)', { investLeft: me.investLeft })}</span>}
+            {me.loan && <span className="chip chip-bad">{t('Préstamo: devuelves ${amount} en {left} turno(s)', { amount: me.loan.amount, left: me.loan.left })}</span>}
+            {me.frozen && <span className="chip chip-bad">{me.frozen === 'active' ? t('Congelado: sin cartas este turno') : t('Congelado en tu próximo turno')}</span>}
+            {me.doubleRent && <span className="chip chip-bad">{t('Death Note: tu próximo alquiler será doble')}</span>}
           </div>
         )}
-        {cards.length === 0 && <p className="muted text-sm">Aún no tienes cartas especiales. Pueden salir al caer en una casilla del Cofre de Comunidad (máximo {SPECIAL_CONFIG.maxHeld} guardadas).</p>}
+        {cards.length === 0 && <p className="muted text-sm">{t('Aún no tienes cartas especiales. Pueden salir al caer en una casilla del Cofre de Comunidad (máximo {maxHeld} guardadas).', { maxHeld: SPECIAL_CONFIG.maxHeld })}</p>}
         <ul className="space-y-3">
           {cards.map((id, i) => {
             const why = specialBlock(state, cfg, uid, id);
@@ -221,7 +223,7 @@ export function MyCards({ open, onClose, state, cfg, uid, busy, onUse }: { open:
               <li key={id + i}>
                 <SpecialCardFace id={id} compact>
                   <div className="flex items-center gap-2">
-                    <button className="btn btn-gold !py-1 text-sm" disabled={!!why || busy} onClick={() => use(id)}>Usar</button>
+                    <button className="btn btn-gold !py-1 text-sm" disabled={!!why || busy} onClick={() => use(id)}>{t('Usar')}</button>
                     {why && <span className="flex items-center gap-1 text-xs font-bold" style={{ opacity: 0.9 }}><Lock size={12} /> {why}</span>}
                   </div>
                 </SpecialCardFace>
@@ -229,26 +231,26 @@ export function MyCards({ open, onClose, state, cfg, uid, busy, onUse }: { open:
             );
           })}
         </ul>
-        <button className="btn mt-4 w-full" onClick={onClose}>Cerrar</button>
+        <button className="btn mt-4 w-full" onClick={onClose}>{t('Cerrar')}</button>
       </Modal>
 
-      <Modal open={!!pick} onClose={() => setPick(null)} title={pick ? `${SPECIALS[pick].name}: ${pick === 'precisionDie' ? 'elige el resultado' : pick === 'repair' ? 'elige la casa a reconstruir' : max > 1 ? `elige hasta ${max} rivales` : 'elige a un rival'}` : ''}>
+      <Modal open={!!pick} onClose={() => setPick(null)} title={pick ? `${t(SPECIALS[pick].name)}: ${pick === 'precisionDie' ? t('elige el resultado') : pick === 'repair' ? t('elige la casa a reconstruir') : max > 1 ? t('elige hasta {max} rivales', { max }) : t('elige a un rival')}` : ''}>
         {pick && <div className="mb-3 overflow-hidden rounded-xl"><SpecialArt id={pick} className="block w-full" /></div>}
         {pick === 'precisionDie' && <div className="grid grid-cols-6 gap-2">{[1, 2, 3, 4, 5, 6].map((n) => <button key={n} className={`pick justify-center !text-xl ${value === n ? 'pick-on' : ''}`} onClick={() => setValue(n)} aria-pressed={value === n}>{n}</button>)}</div>}
-        {pick === 'repair' && <ul className="grid gap-2">{lost.map((i) => <li key={i}><button className={`pick ${rtile === i ? 'pick-on' : ''}`} onClick={() => setRtile(i)} aria-pressed={rtile === i}><span className="h-4 w-4 rounded-sm" style={{ background: cfg.board[i].color ?? '#999' }} /><span className="flex-1 text-left font-bold">{cfg.board[i].name}</span></button></li>)}</ul>}
+        {pick === 'repair' && <ul className="grid gap-2">{lost.map((i) => <li key={i}><button className={`pick ${rtile === i ? 'pick-on' : ''}`} onClick={() => setRtile(i)} aria-pressed={rtile === i}><span className="h-4 w-4 rounded-sm" style={{ background: cfg.board[i].color ?? '#999' }} /><span className="flex-1 text-left font-bold">{tServer(cfg.board[i].name)}</span></button></li>)}</ul>}
         {pick && RIVAL_PICK[pick] && <ul className="grid gap-2">
           {rivals.filter((p) => pick !== 'swap' || !p.inJail).map((p) => { const on = targets.includes(p.id); return (
             <li key={p.id}><button className={`pick ${on ? 'pick-on' : ''}`} onClick={() => toggle(p.id)} aria-pressed={on}>
-              <TokenIcon token={p.token} color={p.color} size={30} /><span className="min-w-0 flex-1 truncate text-left font-bold">{p.name}</span>
-              <span className="text-sm font-bold">${p.money}</span><span className="muted text-xs">{Object.values(state.props).filter((o) => o.owner === p.id && o.houses > 0).length} con casas</span>
+              <TokenIcon token={p.token} color={p.color} size={30} /><span className="min-w-0 flex-1 truncate text-left font-bold">{displayName(p.name)}</span>
+              <span className="text-sm font-bold">${p.money}</span><span className="muted text-xs">{t('{n} con casas', { n: Object.values(state.props).filter((o) => o.owner === p.id && o.houses > 0).length })}</span>
             </button></li>); })}
         </ul>}
-        {pick === 'swap' && <p className="muted mt-3 text-xs">Tu ficha y la del rival intercambian casilla; solo se resuelve la casilla a la que llegas tú.</p>}
+        {pick === 'swap' && <p className="muted mt-3 text-xs">{t('Tu ficha y la del rival intercambian casilla; solo se resuelve la casilla a la que llegas tú.')}</p>}
         {pick === 'mirror' && null}
-        {pick === 'deathNote' && <div className="mt-3"><div className="lbl">Condena (solo una)</div><ul className="grid gap-2">{CHOICES.map((c) => (
-          <li key={c.id}><button className={`pick ${choice === c.id ? 'pick-on' : ''}`} onClick={() => setChoice(c.id)} aria-pressed={choice === c.id}><span className="flex-1 text-left"><b>{c.label}</b><span className="muted block text-xs">{c.sub}</span></span></button></li>))}</ul></div>}
-        {pick === 'bazooka' && <p className="muted mt-3 text-xs"><Crosshair className="mr-1 inline" size={12} />Cada uno pierde hasta ${SPECIAL_CONFIG.bazooka.moneyLoss}. Se destruyen hasta {SPECIAL_CONFIG.bazooka.maxHouses} casas en total (las más cercanas a sus fichas). No se tocan terrenos ni dueños.</p>}
-        <div className="mt-4 flex gap-2"><button className="btn flex-1" onClick={() => setPick(null)}>Volver</button><button className="btn btn-brand flex-1" disabled={busy || (!!pick && !!RIVAL_PICK[pick] && targets.length === 0) || (pick === 'repair' && rtile === null)} onClick={confirm}>Confirmar</button></div>
+        {pick === 'deathNote' && <div className="mt-3"><div className="lbl">{t('Condena (solo una)')}</div><ul className="grid gap-2">{CHOICES.map((c) => (
+          <li key={c.id}><button className={`pick ${choice === c.id ? 'pick-on' : ''}`} onClick={() => setChoice(c.id)} aria-pressed={choice === c.id}><span className="flex-1 text-left"><b>{t(c.label, { pct: SPECIAL_CONFIG.deathNote.moneyLossPct })}</b><span className="muted block text-xs">{t(c.sub)}</span></span></button></li>))}</ul></div>}
+        {pick === 'bazooka' && <p className="muted mt-3 text-xs"><Crosshair className="mr-1 inline" size={12} />{t('Cada uno pierde hasta ${moneyLoss}. Se destruyen hasta {maxHouses} casas en total (las más cercanas a sus fichas). No se tocan terrenos ni dueños.', { moneyLoss: SPECIAL_CONFIG.bazooka.moneyLoss, maxHouses: SPECIAL_CONFIG.bazooka.maxHouses })}</p>}
+        <div className="mt-4 flex gap-2"><button className="btn flex-1" onClick={() => setPick(null)}>{t('Volver')}</button><button className="btn btn-brand flex-1" disabled={busy || (!!pick && !!RIVAL_PICK[pick] && targets.length === 0) || (pick === 'repair' && rtile === null)} onClick={confirm}>{t('Confirmar')}</button></div>
       </Modal>
     </>
   );

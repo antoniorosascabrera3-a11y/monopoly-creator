@@ -1,0 +1,98 @@
+{
+  "label": "corregido",
+  "tree": "/home/claude/work/imperio",
+  "startedAt": "2026-12-23T01:39:11.622Z",
+  "steps": {
+    "createRoom": {
+      "code": "EWSGY",
+      "roomId": "225e0c06-4469-4641-88ee-c6c0f229cce5"
+    },
+    "oneClick": {
+      "clicks": 1,
+      "botsInDb": 1,
+      "botsInUi": 1
+    },
+    "doubleClick": {
+      "clicks": 2,
+      "botsBefore": 1,
+      "botsInDb": 2,
+      "botsInUi": 2,
+      "addedByTwoClicks": 1
+    },
+    "tripleClick": {
+      "clicks": 3,
+      "botsBefore": 2,
+      "botsInDb": 3,
+      "botsInUi": 3,
+      "addedByThreeClicks": 1,
+      "names": [
+        "Bot 1 (normal)",
+        "Bot 2 (fácil)",
+        "Bot 3 (fácil)"
+      ]
+    },
+    "addBotApiCalls": [
+      {
+        "status": 200,
+        "error": null
+      },
+      {
+        "status": 200,
+        "error": null
+      },
+      {
+        "status": 200,
+        "error": null
+      }
+    ],
+    "humanMoves": [
+      {
+        "type": "roll",
+        "status": 200
+      },
+      {
+        "type": "decline",
+        "status": 200
+      },
+      {
+        "type": "pass",
+        "status": 200
+      }
+    ],
+    "gameStart": {
+      "firstTurnIsBot": false,
+      "botTurn": {
+        "botId": "bot-56fb0641",
+        "phase": "auction",
+        "version": 3,
+        "deadline": 1797989977442
+      }
+    },
+    "botTurnObservation": {
+      "observedMs": 25635,
+      "versionBefore": 3,
+      "versionAfter": 7,
+      "advanced": true,
+      "stillBotsTurn": false,
+      "browserTicksInWindow": 1,
+      "browserTicksSinceStart": [
+        "200"
+      ]
+    }
+  },
+  "notes": [
+    "no se encontró el botón 2D (el render por software del tablero 3D retrasa los temporizadores del navegador)"
+  ],
+  "consoleErrors": [
+    "Failed to load resource: net::ERR_FAILED",
+    "WebSocket connection to 'ws://127.0.0.1:35103/realtime/v1/websocket?apikey=…&vsn=2.0.0' failed: Error during WebSocket hands"
+  ],
+  "apiCallSummary": {
+    "me → 200": 1,
+    "create → 200": 1,
+    "addBot → 200": 3,
+    "start → 200": 1,
+    "tick → 200": 1
+  },
+  "finishedAt": "2026-12-23T01:40:03.771Z"
+}

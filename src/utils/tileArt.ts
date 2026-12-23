@@ -1,6 +1,8 @@
 /* Ilustraciones de las casillas del tablero dibujado (mapas ampliados y tableros personalizados).
    1) Si existe public/tiles/<nombre>.jpg y está listado en public/tiles/index.json, se usa esa foto.
-   2) Si no, se dibuja un emoji grande según el nombre del lugar. */
+   2) Si no, se dibuja un emoji grande según el nombre del lugar: primero el de los mapas de Estados Unidos (cada lugar trae el suyo,
+      ver themesUs.ts) y, si no es uno de ellos, por palabras clave de los mapas de México. */
+import { themeArt } from '@engine/index.ts';
 
 const RULES: [RegExp, string][] = [
   [/chapultepec/i, '🦗'], [/zócalo|tenochtitlan|balderas|querétaro|mérida/i, '🏛️'], [/bellas artes|guanajuato/i, '🎭'], [/polanco/i, '🏙️'],
@@ -17,7 +19,10 @@ const RULES: [RegExp, string][] = [
 const BY_TYPE: Record<string, string> = { go: '⬅', jail: '🔒', parking: '🅿️', gotojail: '👮', chance: '❓', chest: '🎁', tax: '💸', station: '🚂', utility: '💡', property: '📍' };
 
 export function tileArt(name: string, type: string): string {
-  if (type === 'property' || type === 'station' || type === 'utility') for (const [re, e] of RULES) if (re.test(name)) return e;
+  if (type === 'property' || type === 'station' || type === 'utility') {
+    const own = themeArt(name); if (own) return own;
+    for (const [re, e] of RULES) if (re.test(name)) return e;
+  }
   return BY_TYPE[type] ?? '📍';
 }
 

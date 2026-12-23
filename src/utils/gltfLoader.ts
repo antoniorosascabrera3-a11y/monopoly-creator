@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { clone as cloneDeep } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { t } from '../lib/i18n';
 
 /* ───────── Carga con caché ─────────
    Un solo GLTFLoader para toda la app. Cada .glb se descarga y analiza una vez; el resultado
@@ -17,12 +18,12 @@ export function loadModel(name: string, opts: { timeoutMs?: number } = {}): Prom
   const hit = cache.get(name);
   if (hit) return hit;
   const p = new Promise<THREE.Group>((resolve, reject) => {
-    const timer = opts.timeoutMs ? setTimeout(() => reject(new Error(`Tiempo agotado cargando ${name}.glb`)), opts.timeoutMs) : 0;
+    const timer = opts.timeoutMs ? setTimeout(() => reject(new Error(t('Tiempo agotado cargando {name}.glb', { name }))), opts.timeoutMs) : 0;
     loader.load(
       modelUrl(name),
       (gltf) => { clearTimeout(timer); tuneMaterials(gltf.scene); resolve(gltf.scene); },
       undefined,
-      (err) => { clearTimeout(timer); reject(err instanceof Error ? err : new Error(`No se pudo cargar ${name}.glb`)); },
+      (err) => { clearTimeout(timer); reject(err instanceof Error ? err : new Error(t('No se pudo cargar {name}.glb', { name }))); },
     );
   });
   cache.set(name, p);

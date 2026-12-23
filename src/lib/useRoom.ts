@@ -37,10 +37,15 @@ export function useRoom(roomId: string, uid: string) {
     ch.on('presence', { event: 'sync' }, () => setOnline(new Set(Object.keys(ch.presenceState()))));
     ch.subscribe((status) => { if (status === 'SUBSCRIBED') ch.track({ at: Date.now() }); });
     const poll = setInterval(load, 5000);              // red de seguridad si falla el tiempo real
+    // Latido: avisa al servidor que alguien sigue en la sala (sirve para cerrar partidas abandonadas y mostrar quién está conectado).
+    // Es una llamada directa a la base (no gasta invocaciones de la Edge Function). Si la migración aún no está aplicada, se deja de intentar.
+    let beating = true;
+    const beat = () => { if (!beating) return; supabase.rpc('touch_room', { p_room: roomId }).then(({ error }) => { if (error) { console.warn('latido de sala:', error.message); if (/PGRST202|42883|schema cache|could not find/i.test(`${error.code} ${error.message}`)) beating = false; } }); };
+    beat(); const hb = setInterval(beat, 30000);
     const vis = () => { if (!document.hidden) load(); };
     document.addEventListener('visibilitychange', vis);
     window.addEventListener('online', load);
-    return () => { clearInterval(poll); document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', load); supabase.removeChannel(ch); };
+    return () => { clearInterval(poll); clearInterval(hb); beating = false; document.removeEventListener('visibilitychange', vis); window.removeEventListener('online', load); supabase.removeChannel(ch); };
   }, [roomId, uid, load]);
 
   return { room, players, gs, online, connected, missing, reload: load };

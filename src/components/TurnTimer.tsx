@@ -4,8 +4,9 @@ import { Timer } from 'lucide-react';
 import { TIMER_CONFIG, type Timer as TimerT } from '@engine/index.ts';
 import { serverNow } from '../lib/clock';
 import { sfx } from '../lib/sfx';
+import { t, T } from '../lib/i18n';
 
-const LABEL = { roll: 'Lanzar dados', manage: 'Gestionar turno', auction: 'Subasta' } as const;
+const LABEL = { roll: T('Lanzar dados'), manage: T('Gestionar turno'), auction: T('Subasta') } as const;
 
 /** Cuenta atrás oficial (hora del servidor). Todos la ven; solo suena la advertencia a quien debe actuar. */
 export function TurnTimer({ timer, who, mine, sound, compact }: { timer: TimerT | null | undefined; who: string; mine: boolean; sound: boolean; compact?: boolean }) {
@@ -28,7 +29,7 @@ export function TurnTimer({ timer, who, mine, sound, compact }: { timer: TimerT 
   const color = danger ? '#ef4444' : warn ? '#f5b800' : '#22c55e';
   const R = 15; const C = 2 * Math.PI * R;
   return (
-    <div className={`flex items-center gap-2 ${compact ? '' : 'rounded-xl px-2 py-1'}`} role="timer" aria-label={`${LABEL[timer.kind]}: ${secs} segundos`} title={`${LABEL[timer.kind]} · ${waiting ? 'Moviendo ficha…' : mine ? 'Es tu momento' : `Espera a ${who}`}`} style={{ background: compact ? undefined : 'color-mix(in srgb, var(--panel) 70%, transparent)' }}>
+    <div className={`flex items-center gap-2 ${compact ? '' : 'rounded-xl px-2 py-1'}`} role="timer" aria-label={t('{v}: {secs} segundos', { v: t(LABEL[timer.kind]), secs })} title={`${t(LABEL[timer.kind])} · ${waiting ? t('Moviendo ficha…') : mine ? t('Es tu momento') : t('Espera a {who}', { who })}`} style={{ background: compact ? undefined : 'color-mix(in srgb, var(--panel) 70%, transparent)' }}>
       <div className="relative h-9 w-9 shrink-0">
         <svg viewBox="0 0 36 36" className="h-full w-full -rotate-90"><circle cx="18" cy="18" r={R} fill="none" stroke="var(--line)" strokeWidth="3.5" /><circle cx="18" cy="18" r={R} fill="none" stroke={color} strokeWidth="3.5" strokeLinecap="round" strokeDasharray={C} strokeDashoffset={C * (1 - frac)} style={{ transition: 'stroke-dashoffset .25s linear, stroke .3s' }} /></svg>
         <motion.span className="absolute inset-0 flex items-center justify-center text-[11px] font-extrabold tabular-nums" style={{ color }} animate={danger ? { scale: [1, 1.18, 1] } : { scale: 1 }} transition={{ duration: 0.5, repeat: danger ? Infinity : 0 }}>{waiting ? <Timer size={14} /> : secs}</motion.span>

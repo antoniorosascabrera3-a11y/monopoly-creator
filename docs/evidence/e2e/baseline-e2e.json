@@ -1,0 +1,104 @@
+{
+  "label": "baseline",
+  "tree": "/home/claude/work/baseline",
+  "startedAt": "2026-12-23T01:09:20.708Z",
+  "steps": {
+    "createRoom": {
+      "code": "66N7K",
+      "roomId": "481391c3-a7f7-4060-90e0-844874a9b505"
+    },
+    "oneClick": {
+      "clicks": 1,
+      "botsInDb": 1,
+      "botsInUi": 1
+    },
+    "doubleClick": {
+      "clicks": 2,
+      "botsBefore": 1,
+      "botsInDb": 3,
+      "botsInUi": 3,
+      "addedByTwoClicks": 2
+    },
+    "tripleClick": {
+      "clicks": 3,
+      "botsBefore": 3,
+      "botsInDb": 4,
+      "botsInUi": 4,
+      "addedByThreeClicks": 1,
+      "names": [
+        "Bot 1 (normal)",
+        "Bot 2 (fácil)",
+        "Bot 3 (fácil)",
+        "Bot 4 (difícil)"
+      ]
+    },
+    "addBotApiCalls": [
+      {
+        "status": 200,
+        "error": null
+      },
+      {
+        "status": 200,
+        "error": null
+      },
+      {
+        "status": 200,
+        "error": null
+      },
+      {
+        "status": 200,
+        "error": null
+      },
+      {
+        "status": 200,
+        "error": null
+      },
+      {
+        "status": 200,
+        "error": null
+      }
+    ],
+    "humanMoves": [],
+    "gameStart": {
+      "firstTurnIsBot": true,
+      "botTurn": {
+        "botId": "bot-43ad90f3",
+        "phase": "roll",
+        "version": 0,
+        "deadline": 1797988187880
+      }
+    },
+    "botTurnObservation": {
+      "observedMs": 16874,
+      "versionBefore": 0,
+      "versionAfter": 0,
+      "advanced": false,
+      "stillBotsTurn": true,
+      "browserTicksInWindow": 3,
+      "browserTicksSinceStart": [
+        "200",
+        "200",
+        "400 No se pudo registrar el vencimiento",
+        "400 No se pudo registrar el vencimiento",
+        "400 No se pudo registrar el vencimiento"
+      ]
+    }
+  },
+  "notes": [
+    "no se encontró el botón 2D (el render por software del tablero 3D retrasa los temporizadores del navegador)"
+  ],
+  "consoleErrors": [
+    "Failed to load resource: net::ERR_FAILED",
+    "WebSocket connection to 'ws://127.0.0.1:38849/realtime/v1/websocket?apikey=…&vsn=2.0.0' failed: Error during WebSocket hands",
+    "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+  ],
+  "apiCallSummary": {
+    "me → 200": 2,
+    "create → 200": 1,
+    "addBot → 200": 6,
+    "start → 200": 1,
+    "tick → 200": 2,
+    "tick → 400 (No se pudo registrar el vencimiento)": 4
+  },
+  "finishedAt": "2026-12-23T01:10:06.245Z"
+}

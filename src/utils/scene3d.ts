@@ -10,6 +10,7 @@ import { photoFor, tileArt } from './tileArt';
 import { VEHICLE_LENGTH, isPremiumPiece, pieceAssignments, vehicleById, type PieceId } from './vehicles3d';
 import { buildPremiumPiece, type PremiumPiece } from './premiumPieces';
 import { ParticleField, type HueMode, type TrailShape } from './fx3d';
+import { tServer, t } from '../lib/i18n';
 
 export type ViewPreset = 'angular' | 'cenital';
 export interface SceneStatus { loading: number; failed: string[] }
@@ -133,7 +134,7 @@ export class GameScene {
     this.renderer.setPixelRatio(opts.quality === 'low' ? 1 : Math.min(window.devicePixelRatio || 1, opts.quality === 'high' ? 2 : coarse ? 1.5 : 2));
     const canvas = this.renderer.domElement;
     canvas.style.cssText = 'display:block;width:100%;height:100%;outline:none';
-    canvas.setAttribute('aria-label', 'Tablero 3D de Toñopoly');
+    canvas.setAttribute('aria-label', t('Tablero 3D de Toñopoly'));
     canvas.addEventListener('webglcontextlost', this.onLost);
     canvas.addEventListener('webglcontextrestored', this.onRestored);
     canvas.addEventListener('pointerdown', this.onDown);
@@ -519,21 +520,28 @@ export class GameScene {
       // zona útil de la casilla (sin la franja)
       const ux = horiz ? x : f.n.x > 0 ? x : x + band, uy = horiz ? (f.n.z > 0 ? y : y + band) : y, uw = horiz ? w : w - band, uh = horiz ? h - band : h;
       const cx = ux + uw / 2, cy = uy + uh / 2;
+      const label = tServer(t.name); // el texto se traduce; la foto y el emoji siguen buscándose por el nombre original
       const photo = t.type === 'property' || t.type === 'station' || t.type === 'utility' ? photoFor(t.name, this.redrawBoardSoon) : null;
       let fs = (f.corner ? 26 : 24) * k;
       g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; g.fillStyle = INK;
-      const longest = Math.max(...t.name.split(/[\s/]+/).map((wd) => g.measureText(wd).width), 1); // una palabra larga no debe salirse de la casilla
+      const longest = Math.max(...label.split(/[\s/]+/).map((wd) => g.measureText(wd).width), 1); // una palabra larga no debe salirse de la casilla
       if (longest > uw * 0.92) { fs *= (uw * 0.92) / longest; g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; }
-      fs = Math.min(fs, uh * 0.19); g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`;
-      for (let guard = 0; guard < 8 && countLines(g, t.name, uw * 0.94) > 2; guard++) { fs *= 0.9; g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; } // máximo 2 renglones
+      fs = Math.min(fs, uh * 0.17); g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`;
+      for (let guard = 0; guard < 8 && countLines(g, label, uw * 0.94) > 2; guard++) { fs *= 0.9; g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; } // máximo 2 renglones
       if (photo) { // foto del lugar, recortada para llenar la parte superior de la casilla
         const ph = uh * 0.5, pw = uw * 0.92, px = cx - pw / 2, py = uy + uh * 0.05; const sc = Math.max(pw / photo.width, ph / photo.height);
         g.save(); g.beginPath(); g.rect(px, py, pw, ph); g.clip(); g.drawImage(photo, cx - (photo.width * sc) / 2, py + ph / 2 - (photo.height * sc) / 2, photo.width * sc, photo.height * sc); g.restore(); g.strokeRect(px, py, pw, ph);
-        wrapText(g, t.name, cx, py + ph + fs * 1.5, uw * 0.94, fs * 1.08);
+        wrapText(g, label, cx, py + ph + fs * 1.5, uw * 0.94, fs * 1.08);
       } else {
-        const em = Math.min(uw, uh) * 0.44; g.font = `${em}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
-        g.fillText(tileArt(t.name, t.type), cx, uy + uh * 0.27);
-        g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; wrapText(g, t.name, cx, uy + uh * 0.62, uw * 0.94, fs * 1.08);
+        // emoji arriba, precio abajo y el nombre (1 o 2 renglones) centrado en el hueco que queda entre los dos: en las casillas de los lados
+        // (más bajas que anchas) el nombre de 2 renglones antes se encimaba con el precio.
+        const em = Math.min(uw * 0.42, uh * 0.32), ecy = uy + uh * 0.05 + em / 2; g.font = `${em}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+        g.fillText(tileArt(t.name, t.type), cx, ecy);
+        const top = ecy + em * 0.52, bottom = uy + uh - ((t.price ?? t.amount) ? fs * 1.45 : fs * 0.3);
+        g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`;
+        const need = countLines(g, label, uw * 0.94) * 1.08 * fs;
+        if (need > bottom - top) { fs *= Math.max(0.6, (bottom - top) / need); g.font = `800 ${fs}px system-ui, "Segoe UI", sans-serif`; }
+        wrapText(g, label, cx, (top + bottom) / 2, uw * 0.94, fs * 1.08);
       }
       const price = t.price ?? t.amount; if (price) { g.fillStyle = '#3d4b44'; g.font = `700 ${fs * 0.95}px system-ui, sans-serif`; g.fillText(`$${price}`, cx, uy + uh - fs * 0.9); }
     });
